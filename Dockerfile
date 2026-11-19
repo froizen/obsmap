@@ -20,5 +20,6 @@ USER 10001
 ENV MAPA_DATA_DIR=/data
 EXPOSE 8000
 
-# Atrás de um proxy TLS, ajuste --forwarded-allow-ips para o IP do proxy.
-CMD ["uvicorn", "mapainfra.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+# Escutar em 0.0.0.0 exige TLS: ou --ssl-certfile/--ssl-keyfile, ou um proxy TLS na frente
+# com MAPA_BEHIND_PROXY=true e MAPA_FORWARDED_ALLOW_IPS=<IP do proxy>. Sem isso, não sobe.
+CMD ["mapainfra", "serve", "--host", "0.0.0.0", "--port", "8000"]

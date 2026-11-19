@@ -1,0 +1,12 @@
+{
+	# Sem API de admin exposta; certificado emitido pela CA interna do Caddy.
+	admin off
+	skip_install_trust
+}
+
+localhost:8443 {
+	tls internal
+	encode gzip
+	reverse_proxy painel:8000
+	header -Server
+}

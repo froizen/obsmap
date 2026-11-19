@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import os
 import sys
 from collections.abc import Sequence
 
@@ -170,8 +171,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--ssl-certfile")
     s.add_argument("--ssl-keyfile")
-    s.add_argument("--behind-proxy", action="store_true")
-    s.add_argument("--forwarded-allow-ips", default="127.0.0.1")
+    s.add_argument(
+        "--behind-proxy",
+        action="store_true",
+        default=os.environ.get("MAPA_BEHIND_PROXY", "").lower() in {"1", "true", "sim", "yes"},
+        help="confia em X-Forwarded-* vindos de --forwarded-allow-ips (proxy TLS na frente)",
+    )
+    s.add_argument(
+        "--forwarded-allow-ips",
+        default=os.environ.get("MAPA_FORWARDED_ALLOW_IPS", "127.0.0.1"),
+        help="IPs do proxy reverso (separados por vírgula); nunca use * com a porta exposta",
+    )
     s.set_defaults(func=cmd_serve)
     return p
 

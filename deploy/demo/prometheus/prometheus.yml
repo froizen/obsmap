@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 5s       # curto de propósito: a demo precisa reagir rápido
+  evaluation_interval: 5s
+
+rule_files:
+  - alerts.yml
+  - slo.yml
+
+scrape_configs:
+  - job_name: node
+    static_configs:
+      - targets: ["web-01:9100", "web-02:9100", "db-01:9100"]
+
+  # O próprio painel, instrumentado com OpenTelemetry (exporter Prometheus).
+  - job_name: mapainfra
+    static_configs:
+      - targets: ["painel:9464"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

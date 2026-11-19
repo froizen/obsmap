@@ -1,0 +1,31 @@
+# Inventário da DEMO (docker compose). `instance` precisa bater com o alvo no Prometheus.
+groups:
+  web:
+    description: Servidores web da demo
+  db:
+    description: Banco de dados da demo
+
+nodes:
+  - name: web-01
+    group: web
+    os: linux
+    address: web-01
+    credential: demo-ssh
+    description: node_exporter em container
+    labels: { instance: "web-01:9100" }
+
+  - name: web-02
+    group: web
+    os: linux
+    address: web-02
+    credential: demo-ssh
+    description: node_exporter em container
+    labels: { instance: "web-02:9100" }
+
+  - name: db-01
+    group: db
+    os: linux
+    address: db-01
+    credential: demo-ssh
+    description: node_exporter em container
+    labels: { instance: "db-01:9100" }

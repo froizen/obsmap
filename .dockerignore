@@ -1,0 +1,16 @@
+.git
+.venv
+data
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+credentials.yaml
+*.key
+*.pem
+.env
+tests
+deploy
+docs
+tools

@@ -1,0 +1,229 @@
+# Tutorial: do zero ao mapa vivo
+
+Três caminhos, do mais simples ao mais real:
+
+- **A. Local, sem Docker** (Windows/Linux/macOS): painel + Prometheus **falso**. Bom para testar
+  a interface, MFA, permissões e auditoria em 10 minutos.
+- **B. Demo com Docker Compose**: Prometheus de verdade + node_exporters + painel atrás de TLS.
+- **C. Na sua infraestrutura**: apontar para o seu Prometheus e os seus servidores.
+
+Os comandos aparecem em **PowerShell** (Windows) e em **bash** quando são diferentes.
+
+---
+
+## A. Local, sem Docker
+
+### A1. Instalar
+
+```powershell
+# PowerShell, na raiz do projeto
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+pip install --no-deps -e .
+pytest            # deve terminar com "passed"
+```
+
+```bash
+# bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt && pip install --no-deps -e .
+pytest
+```
+
+### A2. Criar usuários
+
+Rode tudo **da raiz do projeto**: banco, auditoria e credenciais ficam em `./data`
+(`MAPA_DATA_DIR`). As senhas são pedidas no terminal e precisam ter no mínimo 12 caracteres.
+
+```powershell
+mapainfra create-user admin --role admin    --groups "*" --actions "*"
+mapainfra create-user ana   --role operator --groups web --actions "uptime,disk-usage,service-status,service-restart"
+mapainfra create-user leo   --role reader   --groups "web,db"
+mapainfra list-users
+```
+
+- **admin**: vê tudo, aprova, consulta a auditoria e gerencia usuários.
+- **ana** (operadora): só age em nós do grupo `web` e só com as ações listadas.
+- **leo** (leitor): só olha o mapa dos grupos `web` e `db`; não executa nada e não precisa de MFA.
+
+### A3. Subir o Prometheus falso (terminal 1)
+
+```powershell
+python tools/fake_prometheus.py
+# Prometheus falso em http://127.0.0.1:9099
+```
+
+Ele responde às consultas do painel para os nós de `examples/inventory.yaml`.
+
+### A4. Subir o painel (terminal 2)
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+$env:MAPA_PROMETHEUS_URL = "http://127.0.0.1:9099"
+$env:MAPA_HEALTH_INTERVAL = "3"
+$env:MAPA_METRICS_PORT = "9464"
+$env:MAPA_LOG_JSON = "false"      # logs em texto, mais fáceis de ler no terminal
+mapainfra serve
+```
+
+```bash
+MAPA_PROMETHEUS_URL=http://127.0.0.1:9099 MAPA_HEALTH_INTERVAL=3 MAPA_METRICS_PORT=9464 \
+MAPA_LOG_JSON=false mapainfra serve
+```
+
+Abra **http://localhost:8000**. HTTP só é aceito porque é localhost; de qualquer outro endereço
+o painel recusa.
+
+### A5. Primeiro login com MFA
+
+1. Entre como **admin**. Como é o primeiro login, a tela pede o cadastro do autenticador.
+2. No app autenticador (Aegis, Google Authenticator, 1Password, Bitwarden...), adicione a
+   **chave** mostrada (entrada manual, tipo TOTP baseado em tempo).
+3. Digite o código de 6 dígitos. Pronto, você está no mapa.
+
+Nos próximos logins o painel pede só o código. Se perder o celular:
+`mapainfra reset-totp admin` (também derruba as sessões abertas).
+
+### A6. O mapa vivo
+
+Os quatro nós devem aparecer **verdes**, com a CPU em cada cartão. Clique num nó para ver
+CPU/memória/disco e os alertas.
+
+Agora provoque problemas. Rode no terminal 3 ou abra as URLs no navegador:
+
+```powershell
+curl.exe http://127.0.0.1:9099/control/down/web-02     # web-02 fica VERMELHO (fora do ar + alerta InstanceDown)
+curl.exe http://127.0.0.1:9099/control/cpu/web-01/96   # web-01 fica AMARELO (CPU alta + alerta HighCPU)
+curl.exe http://127.0.0.1:9099/control/disk/db-01/93   # db-01 AMARELO (disco)
+curl.exe http://127.0.0.1:9099/control/up/web-02       # web-02 volta a VERDE
+curl.exe http://127.0.0.1:9099/control/reset           # tudo normal
+```
+
+Em até ~5 s o mapa muda sozinho, e o resumo no topo conta quantos nós estão em cada estado.
+
+**Prometheus caiu?** Pare o terminal 1 (Ctrl+C). O painel mostra um aviso e, depois de 3
+intervalos, os nós ficam **cinza** (sem dados). Ele não mostra verde velho como se fosse atual.
+Suba de novo e o mapa se recupera sozinho.
+
+**Permissões no mapa:** entre como `leo` numa **janela anônima** (assim as sessões não se
+misturam). Ele vê os nós dos grupos permitidos e nenhuma ação.
+
+### A7. Executar uma ação e a aprovação em duas pessoas
+
+Sem um servidor SSH de verdade, a execução chega até o executor e falha com
+*"credencial não configurada"*. Isso já mostra o fluxo completo e a auditoria. Para executar de
+verdade, veja a seção C.
+
+1. Entre como **ana** numa janela anônima e cadastre o TOTP dela.
+2. Clique em `web-01` → ação **Uptime e carga** → **Executar**. A execução aparece em
+   *Execuções* (vai falhar por falta de credencial; clique em **Detalhes**).
+3. Agora escolha **Reiniciar serviço** (`service-restart`, risco alto) com `nginx`, marque
+   *Entendo o impacto* e envie. O status fica **aguardando aprovação**: nada foi executado.
+4. Ana **não** consegue aprovar o próprio pedido. Na janela do **admin**, em *Execuções*,
+   clique em **Aprovar** ou **Rejeitar**.
+5. A interface só esconde o que Ana não pode fazer. Quem barra de verdade é o servidor: mesmo
+   chamando a API direto, ela recebe 403 em `db-01`, 404 se mandar um IP como alvo e 400 com
+   parâmetro fora do enum. Os casos estão em `tests/test_manager.py::test_validacao_no_servidor`.
+
+### A8. Auditoria
+
+- No painel do admin, a seção **Auditoria** mostra os eventos (logins, falhas, pedidos,
+  aprovações, execuções), com paginação.
+- No terminal:
+
+```powershell
+mapainfra verify-audit
+# OK: 37 registros, cadeia íntegra
+```
+
+Para ver a detecção de adulteração, **faça uma cópia antes**:
+
+```powershell
+Copy-Item data\audit.log data\audit.log.bak
+(Get-Content data\audit.log) -replace '"actor":"ana"', '"actor":"leo"' | Set-Content data\audit.log
+mapainfra verify-audit          # FALHA (linha N): hash da linha não confere
+Copy-Item data\audit.log.bak data\audit.log -Force
+```
+
+### A9. O painel observando a si mesmo
+
+```powershell
+curl.exe http://127.0.0.1:9464/metrics
+```
+
+Procure por `http_server_request_duration_seconds`, `mapa_health_nodes{status="down"}`,
+`mapa_health_data_age_seconds` e `mapa_auth_logins_total`. O que cada uma significa e os SLOs
+estão em [observabilidade.md](observabilidade.md).
+
+---
+
+## B. Demo com Docker Compose
+
+Requisitos: Docker com Compose v2.
+
+```bash
+cd deploy/demo
+docker compose up -d --build
+docker compose ps                     # painel deve ficar "healthy"
+docker compose exec -it painel mapainfra create-user admin --role admin --groups '*' --actions '*'
+```
+
+- Painel: **https://localhost:8443**. O certificado vem da CA interna do Caddy, então aceite o
+  aviso do navegador. É HTTPS de verdade, só não é de uma CA pública.
+- Prometheus: **http://localhost:9090** (veja *Status → Targets* e *Alerts*).
+
+### O roteiro do vídeo (alerta → vermelho → verde)
+
+```bash
+docker compose stop web-02      # ~5 s: up=0, nó vermelho
+                                # ~20 s: alerta InstanceDown dispara (aparece no detalhe do nó)
+docker compose start web-02     # volta a verde na coleta seguinte
+```
+
+No Prometheus, as regras de SLO do painel já estão gravadas. Experimente as consultas
+`mapa:api_latency_good_ratio:rate5m`, `mapa_health_nodes` e `mapa:health_fresh:bool`.
+
+Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down -v` (apaga tudo).
+
+> A execução de ações na demo ainda falha com *"credencial não configurada"*: os containers
+> são só node_exporters. A etapa 3 adiciona nós com SSH e runbooks para fechar o ciclo do vídeo.
+
+---
+
+## C. Na sua infraestrutura
+
+1. **Inventário**: copie `examples/inventory.yaml` e liste seus nós. O valor de
+   `labels.instance` precisa ser **exatamente** o label `instance` do alvo no seu Prometheus
+   (ex.: `srv-web-01:9100`). Se você usa outro label, defina `MAPA_PROMETHEUS_INSTANCE_LABEL`.
+2. **Prometheus**: `MAPA_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
+   use `MAPA_PROMETHEUS_TOKEN_FILE=/caminho/token` (só é enviado por https). Para uma CA interna,
+   use `MAPA_PROMETHEUS_CA_FILE`.
+3. **Credenciais** (para executar ações): copie `examples/credentials.example.yaml` para
+   `data/credentials.yaml` e aponte para a chave SSH do usuário de serviço. No servidor alvo,
+   esse usuário precisa de `sudo -n` só para os comandos do catálogo.
+4. **TLS**: atrás de um proxy (nginx, Caddy, Traefik), rode
+   `mapainfra serve --host 0.0.0.0 --behind-proxy --forwarded-allow-ips <IP do proxy>` e defina
+   `MAPA_PUBLIC_URL=https://mapa.suaempresa`. Sem proxy:
+   `mapainfra serve --host 0.0.0.0 --ssl-certfile cert.pem --ssl-keyfile key.pem`.
+5. **Valide antes de subir**: `mapainfra check-config`.
+6. **Coleta das métricas do painel**: `MAPA_METRICS_PORT=9464` e um job no seu Prometheus
+   (veja `deploy/demo/prometheus/`).
+
+Primeira execução via SSH num host novo: a chave de host é **registrada** (TOFU). Se ela mudar
+depois, o painel recusa a conexão **antes** de enviar a chave do cliente. Se a troca for legítima
+(reinstalação), um admin apaga o registro com `DELETE /api/admin/host-keys/<nó>`; a ação é auditada.
+
+---
+
+## Problemas comuns
+
+| Sintoma | Causa provável |
+|---|---|
+| `{"detail":"HTTPS obrigatório"}` | Acesso por IP/nome que não é localhost sem TLS. Use https ou localhost. |
+| `erro de configuração: HTTPS é obrigatório fora de localhost` | `MAPA_PUBLIC_URL` com http e host que não é local. |
+| Todos os nós cinza com "sem fonte de dados configurada" | `MAPA_PROMETHEUS_URL` não definida no terminal do `serve`. |
+| Um nó cinza com "sem dados de up" | `labels.instance` do inventário não bate com o label no Prometheus. |
+| `429 muitas tentativas` | Rate limit de login (5 por usuário / 20 por IP em 15 min). Espere a janela. |
+| Login funciona, mas tudo dá 401 | Cookie bloqueado: use `localhost` (não um IP da rede) no modo local. |
+| `código inválido` no TOTP | Relógio do celular ou do servidor dessincronizado (tolerância de ±30 s), ou código já usado. |

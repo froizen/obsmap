@@ -1,0 +1,68 @@
+groups:
+  - name: nodes
+    rules:
+      - alert: InstanceDown
+        expr: up{job="node"} == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} fora do ar"
+          description: "O Prometheus não consegue coletar {{ $labels.instance }} há mais de 15s."
+
+      - alert: HighCPU
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m]))) > 85
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU alta em {{ $labels.instance }}"
+          description: "Uso de CPU em {{ $value | printf \"%.0f\" }}% há mais de 1 minuto."
+
+      - alert: HighMemory
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memória alta em {{ $labels.instance }}"
+
+      - alert: DiskAlmostFull
+        expr: >-
+          100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|squashfs|ramfs|nsfs"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|squashfs|ramfs|nsfs"}) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disco quase cheio em {{ $labels.instance }} ({{ $labels.mountpoint }})"
+
+  - name: mapainfra
+    rules:
+      - alert: MapaPainelFora
+        expr: up{job="mapainfra"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "O painel mapainfra não está respondendo às coletas"
+
+      - alert: MapaDadosDeSaudeAtrasados
+        expr: mapa_health_data_age_seconds > 30
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mapa com dados de saúde atrasados ({{ $value | printf \"%.0f\" }}s)"
+
+      # Burn rate rápido do SLO de disponibilidade (99,5%): 14,4x o orçamento em 1h e 5m.
+      - alert: MapaSLODisponibilidadeQueimandoRapido
+        expr: >-
+          mapa:http_error_ratio:rate1h > (14.4 * 0.005)
+          and
+          mapa:http_error_ratio:rate5m > (14.4 * 0.005)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Painel consumindo o orçamento de erro do SLO rápido demais"

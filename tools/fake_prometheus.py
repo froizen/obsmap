@@ -17,6 +17,7 @@ Não use em produção: é só uma ferramenta de desenvolvimento.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import threading
 from datetime import UTC, datetime
@@ -158,10 +159,8 @@ def main() -> None:
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Prometheus falso em http://{args.host}:{args.port} (Ctrl+C para sair)")
     print(f"Controle: http://{args.host}:{args.port}/control/down/web-02")
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass
 
 
 if __name__ == "__main__":

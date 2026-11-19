@@ -17,6 +17,27 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 | 11 | Supply chain / container | `requirements*.txt` com versões fixadas; `pip-audit` no CI; imagem roda como UID 10001 | CI |
 | 12 | Host key TOFU | `validate_host_public_key` roda na troca de chaves, antes da autenticação. Chave diferente da registrada derruba a conexão. `~/.ssh/known_hosts`, `~/.ssh/config`, o agente SSH e o GSSAPI não são usados. Para trocar uma chave legitimamente, um admin a esquece via API (ação auditada) | `test_ssh::test_chave_trocada_recusa_antes_de_autenticar` (servidor asyncssh real; confere que a autenticação nem começou) |
 
+## Fonte de dados (Prometheus)
+
+- O navegador **nunca** envia PromQL. As consultas são constantes no servidor, e o casamento com
+  o inventário é feito em Python, sem interpolar label em consulta (sem injeção de PromQL).
+- O navegador lê só o cache (`/api/health`): uma aba maliciosa não consegue gerar carga no
+  Prometheus.
+- O cliente HTTP não segue redirects (o token iria para outro host), limita a resposta a 8 MB e
+  usa timeout. Token só é aceito com `https://`, e credenciais na URL são recusadas.
+- Erros detalhados (URL, exceção) vão para o log do servidor. O navegador recebe só
+  "fonte de dados indisponível".
+- Nós sem dado recente viram **sem dados** (cinza), nunca "verde velho".
+
+## Demo (docker compose)
+
+- Mesmo na demo, o painel só é acessado por HTTPS (Caddy com CA interna). Ele não publica
+  porta, e `MAPA_FORWARDED_ALLOW_IPS` aceita só o IP fixo do Caddy: outro container da rede não
+  consegue fingir que a requisição veio por https.
+- Portas publicadas só em `127.0.0.1`. Containers com `read_only`, `no-new-privileges` e
+  `cap_drop: ALL` (o Caddy recebe de volta só `NET_BIND_SERVICE`).
+- A porta de métricas do painel (9464) fica só na rede interna.
+
 ## CSRF
 
 Além do `SameSite=Strict`, toda requisição que altera estado exige o cabeçalho `X-CSRF-Token`
