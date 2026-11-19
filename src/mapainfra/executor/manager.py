@@ -1,0 +1,355 @@
+"""Orquestra execuções: validação no servidor, RBAC, aprovação, limites, cancelamento, auditoria."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import time
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from mapainfra.actions import Action, Catalog, ParamError
+from mapainfra.audit import AuditLog
+from mapainfra.config import Limits
+from mapainfra.credentials import Credentials
+from mapainfra.db import Database
+from mapainfra.executor.base import Runner, TargetResult
+from mapainfra.inventory import Inventory, Node
+from mapainfra.security.users import Role, User, UserStore
+
+
+class ExecError(Exception):
+    """Erro de regra de negócio, com status HTTP sugerido."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Prepared:
+    action: Action
+    nodes: list[Node]
+    command: str
+    timeout_s: int
+
+
+class ExecutionManager:
+    def __init__(
+        self,
+        db: Database,
+        audit: AuditLog,
+        users: UserStore,
+        inventory: Inventory,
+        catalog: Catalog,
+        credentials: Credentials,
+        limits: Limits,
+        runners: Mapping[str, Runner],
+    ) -> None:
+        self.db = db
+        self.audit = audit
+        self.users = users
+        self.inventory = inventory
+        self.catalog = catalog
+        self.credentials = credentials
+        self.limits = limits
+        self.runners = runners
+        self._global = asyncio.Semaphore(limits.global_concurrency)
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    # --- validação ------------------------------------------------------------
+
+    def _prepare(
+        self, user: User, action_id: str, targets: list[str], params: dict[str, Any]
+    ) -> Prepared:
+        action = self.catalog.get(action_id)
+        if action is None:
+            raise ExecError(404, "ação desconhecida")
+        if not targets:
+            raise ExecError(400, "informe ao menos um alvo")
+        if len(set(targets)) != len(targets):
+            raise ExecError(400, "alvos repetidos")
+        if len(targets) > self.limits.max_targets_per_run:
+            raise ExecError(400, f"máximo de {self.limits.max_targets_per_run} alvos por execução")
+        nodes: list[Node] = []
+        for name in targets:
+            node = self.inventory.get(name)
+            if node is None:
+                raise ExecError(404, f"alvo fora do inventário: {name!r}")
+            if node.os != action.os:
+                raise ExecError(400, f"ação {action.id} é para {action.os}; {name} é {node.os}")
+            if not user.can_execute(node.group, action.id):
+                raise ExecError(403, f"sem permissão para {action.id} em {name}")
+            nodes.append(node)
+        try:
+            command = action.render(params)
+        except ParamError as exc:
+            raise ExecError(400, str(exc)) from None
+        timeout = min(action.timeout_s or self.limits.default_timeout_s, self.limits.max_timeout_s)
+        return Prepared(action, nodes, command, timeout)
+
+    def _active_count(self, user_id: int) -> int:
+        row = self.db.one(
+            "SELECT COUNT(*) AS n FROM runs WHERE requester_id = ? AND status = 'running'",
+            (user_id,),
+        )
+        return int(row["n"]) if row else 0
+
+    def _check_user_limit(self, user_id: int) -> None:
+        if self._active_count(user_id) >= self.limits.per_user_concurrency:
+            raise ExecError(429, "limite de execuções simultâneas por usuário atingido")
+
+    # --- ciclo de vida ----------------------------------------------------------
+
+    def submit(
+        self, user: User, action_id: str, targets: list[str], params: dict[str, Any]
+    ) -> dict[str, Any]:
+        prep = self._prepare(user, action_id, targets, params)
+        status = "pending_approval" if prep.action.needs_approval else "running"
+        if status == "running":
+            self._check_user_limit(user.id)
+        run_id = uuid.uuid4().hex
+        self.db.execute(
+            "INSERT INTO runs (id, requester_id, action_id, params_json, targets_json, status, "
+            "created_at) VALUES (?,?,?,?,?,?,?)",
+            (
+                run_id,
+                user.id,
+                action_id,
+                json.dumps(params),
+                json.dumps(targets),
+                status,
+                time.time(),
+            ),
+        )
+        self.audit.append(
+            "run.requested",
+            user.username,
+            {
+                "run": run_id,
+                "action": action_id,
+                "risk": prep.action.risk,
+                "targets": targets,
+                "params": params,
+                "command": prep.command,
+                "needs_approval": prep.action.needs_approval,
+            },
+        )
+        if status == "running":
+            self._start(run_id, user, prep)
+        return self.get(user, run_id)
+
+    def approve(self, approver: User, run_id: str) -> dict[str, Any]:
+        row = self._row(run_id)
+        if row["status"] != "pending_approval":
+            raise ExecError(409, "execução não está aguardando aprovação")
+        if row["requester_id"] == approver.id:
+            raise ExecError(403, "quem pediu não pode aprovar a própria execução")
+        requester = self.users.get(int(row["requester_id"]))
+        if requester is None or requester.disabled:
+            raise ExecError(409, "solicitante não está mais ativo")
+        targets = json.loads(row["targets_json"])
+        params = json.loads(row["params_json"])
+        # Aprovador precisa ter, ele mesmo, permissão para rodar isso nesses alvos.
+        self._prepare(approver, row["action_id"], targets, params)
+        # E o solicitante ainda precisa ter (permissões podem ter mudado).
+        prep = self._prepare(requester, row["action_id"], targets, params)
+        self._check_user_limit(requester.id)
+        changed = self.db.execute(
+            "UPDATE runs SET status = 'running', approver_id = ? "
+            "WHERE id = ? AND status = 'pending_approval'",
+            (approver.id, run_id),
+        )
+        if changed != 1:
+            raise ExecError(409, "execução já foi decidida")
+        self.audit.append("run.approved", approver.username, {"run": run_id})
+        self._start(run_id, requester, prep)
+        return self.get(approver, run_id)
+
+    def reject(self, approver: User, run_id: str) -> dict[str, Any]:
+        row = self._row(run_id)
+        own = row["requester_id"] == approver.id
+        if not own:
+            targets = json.loads(row["targets_json"])
+            self._prepare(approver, row["action_id"], targets, json.loads(row["params_json"]))
+        changed = self.db.execute(
+            "UPDATE runs SET status = ?, approver_id = ?, finished_at = ? "
+            "WHERE id = ? AND status = 'pending_approval'",
+            ("cancelled" if own else "rejected", approver.id, time.time(), run_id),
+        )
+        if changed != 1:
+            raise ExecError(409, "execução não está aguardando aprovação")
+        self.audit.append(
+            "run.cancelled" if own else "run.rejected", approver.username, {"run": run_id}
+        )
+        return self.get(approver, run_id)
+
+    def cancel(self, user: User, run_id: str) -> dict[str, Any]:
+        row = self._row(run_id)
+        if row["requester_id"] != user.id and user.role is not Role.ADMIN:
+            raise ExecError(403, "só quem pediu ou um admin pode cancelar")
+        if row["status"] == "pending_approval":
+            return (
+                self.reject(user, run_id)
+                if row["requester_id"] == user.id
+                else self._admin_cancel_pending(user, run_id)
+            )
+        task = self._tasks.get(run_id)
+        if row["status"] != "running" or task is None:
+            raise ExecError(409, "execução não está em andamento")
+        task.cancel()
+        self.audit.append("run.cancel_requested", user.username, {"run": run_id})
+        return self.get(user, run_id)
+
+    def _admin_cancel_pending(self, admin: User, run_id: str) -> dict[str, Any]:
+        self.db.execute(
+            "UPDATE runs SET status = 'cancelled', finished_at = ? WHERE id = ? "
+            "AND status = 'pending_approval'",
+            (time.time(), run_id),
+        )
+        self.audit.append("run.cancelled", admin.username, {"run": run_id})
+        return self.get(admin, run_id)
+
+    def _start(self, run_id: str, requester: User, prep: Prepared) -> None:
+        task = asyncio.get_running_loop().create_task(self._execute(run_id, requester, prep))
+        self._tasks[run_id] = task
+        task.add_done_callback(lambda _t: self._tasks.pop(run_id, None))
+
+    async def _execute(self, run_id: str, requester: User, prep: Prepared) -> None:
+        async def one(node: Node) -> TargetResult:
+            cred = self.credentials.get(node.credential)
+            if cred is None:
+                return TargetResult(node.name, "error", error="credencial não configurada")
+            runner = self.runners.get(node.os)
+            if runner is None:
+                return TargetResult(node.name, "error", error=f"sem executor para {node.os}")
+            async with self._global:
+                return await runner.run(
+                    node, cred, prep.command, prep.timeout_s, self.limits.max_output_bytes
+                )
+
+        results: list[TargetResult] = []
+        try:
+            results = list(await asyncio.gather(*(one(n) for n in prep.nodes)))
+            status = "succeeded" if all(r.status == "ok" for r in results) else "failed"
+        except asyncio.CancelledError:
+            done = {r.node for r in results}
+            results = [TargetResult(n.name, "cancelled") for n in prep.nodes if n.name not in done]
+            status = "cancelled"
+        except Exception as exc:  # falha inesperada: registra e não derruba o painel
+            results = [TargetResult(n.name, "error", error=type(exc).__name__) for n in prep.nodes]
+            status = "failed"
+        self._finish(run_id, requester, status, results)
+
+    def _finish(
+        self, run_id: str, requester: User, status: str, results: list[TargetResult]
+    ) -> None:
+        self.db.execute(
+            "UPDATE runs SET status = ?, finished_at = ?, results_json = ? WHERE id = ?",
+            (status, time.time(), json.dumps([r.to_dict() for r in results]), run_id),
+        )
+        # Saída não vai para a auditoria (pode conter segredo): só tamanho e hash.
+        self.audit.append(
+            "run.finished",
+            requester.username,
+            {
+                "run": run_id,
+                "status": status,
+                "targets": [
+                    {
+                        "node": r.node,
+                        "status": r.status,
+                        "exit_code": r.exit_code,
+                        "duration_ms": r.duration_ms,
+                        "stdout_sha256": hashlib.sha256(r.stdout.encode()).hexdigest(),
+                        "stdout_bytes": len(r.stdout.encode()),
+                        "error": r.error,
+                    }
+                    for r in results
+                ],
+            },
+        )
+
+    def mark_interrupted(self) -> int:
+        """No boot: execuções que estavam rodando quando o processo morreu."""
+        rows = self.db.query("SELECT id FROM runs WHERE status = 'running'")
+        for r in rows:
+            self.db.execute(
+                "UPDATE runs SET status = 'interrupted', finished_at = ? WHERE id = ?",
+                (time.time(), r["id"]),
+            )
+            self.audit.append("run.interrupted", None, {"run": r["id"]})
+        return len(rows)
+
+    async def shutdown(self) -> None:
+        tasks = list(self._tasks.values())
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    # --- consulta -------------------------------------------------------------
+
+    def _row(self, run_id: str) -> Any:
+        row = self.db.one("SELECT * FROM runs WHERE id = ?", (run_id,))
+        if row is None:
+            raise ExecError(404, "execução não encontrada")
+        return row
+
+    def _can_see(self, user: User, row: Any) -> bool:
+        if user.role is Role.ADMIN or row["requester_id"] == user.id:
+            return True
+        groups = {n.group for t in json.loads(row["targets_json"]) if (n := self.inventory.get(t))}
+        return bool(groups) and all(user.can_execute(g, row["action_id"]) for g in groups)
+
+    def _view(self, row: Any) -> dict[str, Any]:
+        requester = self.users.get(int(row["requester_id"]))
+        approver = self.users.get(int(row["approver_id"])) if row["approver_id"] else None
+        return {
+            "id": row["id"],
+            "action": row["action_id"],
+            "params": json.loads(row["params_json"]),
+            "targets": json.loads(row["targets_json"]),
+            "status": row["status"],
+            "requester": requester.username if requester else None,
+            "approver": approver.username if approver else None,
+            "created_at": row["created_at"],
+            "finished_at": row["finished_at"],
+            "results": json.loads(row["results_json"]) if row["results_json"] else [],
+        }
+
+    def get(self, user: User, run_id: str) -> dict[str, Any]:
+        row = self._row(run_id)
+        if not self._can_see(user, row):
+            raise ExecError(404, "execução não encontrada")
+        return self._view(row)
+
+    def list(
+        self, user: User, limit: int = 50, before: float | None = None
+    ) -> list[dict[str, Any]]:
+        limit = max(1, min(limit, 200))
+        out: list[dict[str, Any]] = []
+        cursor = before if before is not None else float("inf")
+        while len(out) < limit:
+            rows = self.db.query(
+                "SELECT * FROM runs WHERE created_at < ? ORDER BY created_at DESC LIMIT ?",
+                (cursor, limit * 2),
+            )
+            if not rows:
+                break
+            for r in rows:
+                if self._can_see(user, r):
+                    out.append(self._view(r))
+                    if len(out) >= limit:
+                        break
+            cursor = rows[-1]["created_at"]
+        return out
+
+    async def wait(self, run_id: str) -> None:
+        """Para testes e para o CLI: aguarda a execução terminar."""
+        task = self._tasks.get(run_id)
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
