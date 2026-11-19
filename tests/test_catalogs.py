@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from mapainfra.actions import Action, ParamError, load_catalog
+from mapainfra.credentials import WinRMCredential, load_credentials
+from mapainfra.inventory import Inventory, load_inventory
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+
+
+# --- inventário -------------------------------------------------------------
+
+
+def test_inventario_de_exemplo_carrega() -> None:
+    inv = load_inventory(EXAMPLES / "inventory.yaml")
+    assert inv.get("web-01") is not None
+    assert inv.get("192.0.2.11") is None  # endereço não resolve: só nome
+    assert inv.get("WEB-01") is None
+
+
+def test_visao_publica_sem_endereco_nem_credencial() -> None:
+    node = load_inventory(EXAMPLES / "inventory.yaml").get("web-01")
+    assert node is not None
+    view = node.public_view()
+    assert "address" not in view and "credential" not in view
+
+
+def test_porta_padrao_por_so() -> None:
+    inv = load_inventory(EXAMPLES / "inventory.yaml")
+    assert inv.get("web-01").effective_port == 22  # type: ignore[union-attr]
+    assert inv.get("win-01").effective_port == 5986  # type: ignore[union-attr]
+
+
+def _inv(nodes: list[dict[str, object]]) -> Inventory:
+    return Inventory.model_validate({"groups": {"g": {}}, "nodes": nodes})
+
+
+NODE = {"name": "a", "group": "g", "os": "linux", "address": "h", "credential": "c"}
+
+
+@pytest.mark.parametrize(
+    "nodes",
+    [
+        [NODE, NODE],  # duplicado
+        [{**NODE, "group": "inexistente"}],
+        [{**NODE, "name": "../x"}],
+        [{**NODE, "os": "solaris"}],
+        [{**NODE, "campo_extra": 1}],
+    ],
+)
+def test_inventario_invalido(nodes: list[dict[str, object]]) -> None:
+    with pytest.raises(ValidationError):
+        _inv(nodes)
+
+
+# --- ações --------------------------------------------------------------------
+
+
+def test_catalogo_de_exemplo_carrega() -> None:
+    cat = load_catalog(EXAMPLES / "actions.yaml")
+    assert cat.get("uptime") is not None
+    assert cat.get("service-restart").needs_approval  # type: ignore[union-attr]
+    assert not cat.get("uptime").needs_approval  # type: ignore[union-attr]
+
+
+def _action(**kw: object) -> Action:
+    base: dict[str, object] = {"id": "x", "title": "x", "os": "linux", "command": "echo"}
+    base.update(kw)
+    return Action.model_validate(base)
+
+
+def test_render_com_quoting_linux() -> None:
+    a = _action(
+        command="systemctl status {svc}",
+        params={"svc": {"type": "string", "pattern": "^[a-z ;]+$"}},
+    )
+    assert a.render({"svc": "nginx"}) == "systemctl status nginx"
+    # mesmo que a regex fosse permissiva demais, o quoting impede injeção
+    assert a.render({"svc": "a; rm"}) == "systemctl status 'a; rm'"
+
+
+def test_render_quoting_powershell() -> None:
+    a = _action(
+        os="windows",
+        command="Get-Service -Name {s}",
+        params={"s": {"type": "string", "pattern": "^.+$"}},
+    )
+    assert a.render({"s": "x'; Stop-Computer; '"}) == "Get-Service -Name 'x''; Stop-Computer; '''"
+    assert a.render({"s": "x" + chr(0x2019) + "y"}) == "Get-Service -Name 'x''y'"
+
+
+@pytest.mark.parametrize(
+    ("values", "erro"),
+    [
+        ({}, "obrigatório"),
+        ({"n": 5, "extra": 1}, "desconhecidos"),
+        ({"n": 0}, "intervalo"),
+        ({"n": "abc"}, "inteiro"),
+        ({"n": True}, "inteiro"),
+    ],
+)
+def test_param_int_invalido(values: dict[str, object], erro: str) -> None:
+    a = _action(command="x {n}", params={"n": {"type": "int", "min": 1, "max": 10}})
+    with pytest.raises(ParamError, match=erro):
+        a.render(values)
+
+
+def test_param_enum_e_regex() -> None:
+    a = _action(
+        command="x {e} {s}",
+        params={
+            "e": {"type": "enum", "choices": ["a", "b"]},
+            "s": {"type": "string", "pattern": "^[a-z]+$"},
+        },
+    )
+    assert a.render({"e": "a", "s": "ok"}) == "x a ok"
+    with pytest.raises(ParamError):
+        a.render({"e": "c", "s": "ok"})
+    with pytest.raises(ParamError):
+        a.render({"e": "a", "s": "NAO"})
+    with pytest.raises(ParamError):
+        a.render({"e": "a", "s": "a" * 300})
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"command": "x {a}"},  # placeholder sem param
+        {"command": "x", "params": {"a": {"type": "int"}}},  # param sem placeholder
+        {"command": "x {a.__class__}", "params": {"a": {"type": "int"}}},
+        {"command": "x {a!r}", "params": {"a": {"type": "int"}}},
+        {"command": "x {a}", "params": {"a": {"type": "string"}}},  # string sem pattern
+        {"command": "x {a}", "params": {"a": {"type": "enum"}}},
+    ],
+)
+def test_acao_invalida(kw: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        _action(**kw)
+
+
+def test_alto_risco_sempre_exige_aprovacao() -> None:
+    assert _action(risk="high", requires_approval=False).needs_approval
+    assert _action(risk="low", requires_approval=True).needs_approval
+
+
+# --- credenciais --------------------------------------------------------------
+
+
+def test_credenciais_ausentes_viram_vazio(tmp_path: Path) -> None:
+    assert load_credentials(tmp_path / "nao-existe.yaml").credentials == {}
+
+
+def test_credenciais_exemplo_e_repr_sem_segredo(tmp_path: Path) -> None:
+    creds = load_credentials(EXAMPLES / "credentials.example.yaml")
+    win = creds.get("windows-padrao")
+    assert isinstance(win, WinRMCredential)
+    assert win.verify_tls
+    pw = tmp_path / "pw"
+    pw.write_text("s3gr3d0\n")
+    w2 = win.model_copy(update={"password_file": pw})
+    assert w2.read_password() == "s3gr3d0"
+    assert "s3gr3d0" not in repr(w2)

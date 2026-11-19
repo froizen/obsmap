@@ -1,0 +1,72 @@
+# Catálogo de ações de EXEMPLO. Cada placeholder {x} precisa estar em `params`;
+# parâmetros string exigem `pattern` (allowlist). Risco `high` sempre exige aprovação
+# de uma segunda pessoa.
+
+actions:
+  - id: uptime
+    title: Uptime e carga
+    os: linux
+    command: uptime
+    risk: low
+
+  - id: disk-usage
+    title: Uso de disco
+    os: linux
+    command: df -h -x tmpfs -x devtmpfs
+    risk: low
+
+  - id: service-status
+    title: Status de serviço
+    os: linux
+    command: systemctl status --no-pager --lines=20 {service}
+    risk: low
+    params:
+      service:
+        type: string
+        pattern: "^[a-zA-Z0-9@._-]{1,64}$"
+        description: Nome da unidade systemd
+
+  - id: service-restart
+    title: Reiniciar serviço
+    os: linux
+    command: sudo -n systemctl restart {service}
+    risk: high
+    timeout_s: 120
+    params:
+      service:
+        type: enum
+        choices: [nginx, postgresql, node_exporter]
+
+  - id: journal-tail
+    title: Últimas linhas do journal
+    os: linux
+    command: journalctl --no-pager -n {lines} -u {service}
+    risk: low
+    params:
+      service:
+        type: string
+        pattern: "^[a-zA-Z0-9@._-]{1,64}$"
+      lines:
+        type: int
+        min: 1
+        max: 500
+
+  - id: win-service-status
+    title: Status de serviço (Windows)
+    os: windows
+    command: Get-Service -Name {service} | Format-List Name,Status,StartType
+    risk: low
+    params:
+      service:
+        type: string
+        pattern: "^[a-zA-Z0-9_.-]{1,64}$"
+
+  - id: win-service-restart
+    title: Reiniciar serviço (Windows)
+    os: windows
+    command: Restart-Service -Name {service} -PassThru
+    risk: high
+    params:
+      service:
+        type: enum
+        choices: [W3SVC, windows_exporter]

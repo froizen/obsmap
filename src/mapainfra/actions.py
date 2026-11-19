@@ -1,0 +1,162 @@
+"""Catálogo de ações pré-aprovadas (semente dos runbooks da etapa 3).
+
+O navegador nunca envia comando: envia o id da ação e os parâmetros. O servidor valida
+cada parâmetro contra o tipo declarado e monta o comando com quoting adequado ao SO.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+import string
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+ActionId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
+ParamName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+MAX_STRING_PARAM = 256
+# Aspas simples tipográficas, que o PowerShell trata como aspas simples.
+_PS_SINGLE_QUOTES = tuple(chr(c) for c in (0x2018, 0x2019, 0x201A, 0x201B))
+
+
+class ParamError(ValueError):
+    pass
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Param(_Strict):
+    type: Literal["string", "int", "enum"]
+    description: str = ""
+    pattern: str | None = None
+    choices: list[str] | None = None
+    min: int | None = None
+    max: int | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Param:
+        if self.type == "string":
+            if not self.pattern:
+                raise ValueError("parâmetro string exige 'pattern' (regex de allowlist)")
+            re.compile(self.pattern)
+        if self.type == "enum" and not self.choices:
+            raise ValueError("parâmetro enum exige 'choices'")
+        return self
+
+    def coerce(self, name: str, value: Any) -> str:
+        """Valida e devolve o valor como texto (ainda sem quoting)."""
+        if self.type == "int":
+            if isinstance(value, bool) or not isinstance(value, int | str):
+                raise ParamError(f"{name}: inteiro esperado")
+            try:
+                n = int(value)
+            except ValueError as exc:
+                raise ParamError(f"{name}: inteiro esperado") from exc
+            if (self.min is not None and n < self.min) or (self.max is not None and n > self.max):
+                raise ParamError(f"{name}: fora do intervalo permitido")
+            return str(n)
+        if not isinstance(value, str):
+            raise ParamError(f"{name}: texto esperado")
+        if self.type == "enum":
+            if value not in (self.choices or []):
+                raise ParamError(f"{name}: valor não permitido")
+            return value
+        if len(value) > MAX_STRING_PARAM or not re.fullmatch(self.pattern or "", value):
+            raise ParamError(f"{name}: formato inválido")
+        return value
+
+
+class Action(_Strict):
+    id: ActionId
+    title: str
+    description: str = ""
+    os: Literal["linux", "windows"]
+    command: Annotated[str, StringConstraints(min_length=1)]
+    params: dict[ParamName, Param] = Field(default_factory=dict)
+    risk: Literal["low", "medium", "high"] = "low"
+    requires_approval: bool | None = None
+    timeout_s: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Action:
+        fields = _template_fields(self.command)
+        if fields != set(self.params):
+            raise ValueError(
+                f"ação {self.id}: placeholders {sorted(fields)} não batem com "
+                f"params {sorted(self.params)}"
+            )
+        return self
+
+    @property
+    def needs_approval(self) -> bool:
+        """Risco alto sempre exige aprovação; `requires_approval` só pode acrescentar."""
+        return self.risk == "high" or bool(self.requires_approval)
+
+    def render(self, values: dict[str, Any]) -> str:
+        unknown = set(values) - set(self.params)
+        if unknown:
+            raise ParamError(f"parâmetros desconhecidos: {sorted(unknown)}")
+        quoted: dict[str, str] = {}
+        for name, spec in self.params.items():
+            if name not in values:
+                raise ParamError(f"{name}: obrigatório")
+            quoted[name] = quote(self.os, spec.coerce(name, values[name]))
+        return self.command.format(**quoted)
+
+    def public_view(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "title": self.title,
+            "description": self.description,
+            "os": self.os,
+            "risk": self.risk,
+            "needs_approval": self.needs_approval,
+            "params": {k: v.model_dump(exclude_none=True) for k, v in self.params.items()},
+        }
+
+
+def _template_fields(template: str) -> set[str]:
+    out: set[str] = set()
+    for _, field_name, spec, conv in string.Formatter().parse(template):
+        if field_name is None:
+            continue
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", field_name) or spec or conv:
+            raise ValueError(f"placeholder inválido: {{{field_name}}}")
+        out.add(field_name)
+    return out
+
+
+def quote(os_name: str, value: str) -> str:
+    if os_name == "linux":
+        return shlex.quote(value)
+    # PowerShell: string literal entre aspas simples; aspas simples são dobradas.
+    # Aspas "inteligentes" também delimitam strings no PowerShell.
+    for q in _PS_SINGLE_QUOTES:
+        value = value.replace(q, "'")
+    return "'" + value.replace("'", "''") + "'"
+
+
+class Catalog(_Strict):
+    actions: list[Action]
+
+    @model_validator(mode="after")
+    def _unique(self) -> Catalog:
+        ids = [a.id for a in self.actions]
+        dup = {i for i in ids if ids.count(i) > 1}
+        if dup:
+            raise ValueError(f"ações duplicadas: {sorted(dup)}")
+        return self
+
+    def get(self, action_id: str) -> Action | None:
+        return next((a for a in self.actions if a.id == action_id), None)
+
+
+def load_catalog(path: Path) -> Catalog:
+    with path.open(encoding="utf-8") as f:
+        raw = yaml.safe_load(f) or {}
+    return Catalog.model_validate(raw)

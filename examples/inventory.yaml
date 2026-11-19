@@ -1,0 +1,43 @@
+# Inventário de EXEMPLO. Endereços em 192.0.2.0/24 (TEST-NET-1, RFC 5737), não roteáveis.
+# O navegador só conhece o `name`; endereço e credencial ficam no servidor.
+
+groups:
+  web:
+    description: Servidores web de exemplo
+  db:
+    description: Bancos de dados de exemplo
+  win:
+    description: Servidores Windows de exemplo
+
+nodes:
+  - name: web-01
+    group: web
+    os: linux
+    address: 192.0.2.11
+    credential: linux-padrao
+    description: Nginx de exemplo
+    labels: { instance: "web-01:9100" }
+
+  - name: web-02
+    group: web
+    os: linux
+    address: 192.0.2.12
+    credential: linux-padrao
+    description: Nginx de exemplo
+    labels: { instance: "web-02:9100" }
+
+  - name: db-01
+    group: db
+    os: linux
+    address: 192.0.2.21
+    credential: linux-padrao
+    description: PostgreSQL de exemplo
+    labels: { instance: "db-01:9100" }
+
+  - name: win-01
+    group: win
+    os: windows
+    address: 192.0.2.31
+    credential: windows-padrao
+    description: IIS de exemplo
+    labels: { instance: "win-01:9182" }
