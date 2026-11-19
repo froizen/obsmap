@@ -1,0 +1,41 @@
+# Decisões de segurança
+
+Cada requisito do projeto, onde está implementado e o que ainda é limitação conhecida.
+
+| # | Requisito | Implementação | Testes |
+|---|---|---|---|
+| 1 | Só alvos do inventário | `Inventory.get` busca por nome exato; a API recebe só nomes; endereço nunca vai ao navegador | `test_catalogs`, `test_manager`, `test_web` |
+| 2 | RBAC | Papéis `reader < operator < admin` + permissões por grupo e por ação (`*` = todos). Executar exige papel operador e permissão no grupo **e** na ação | `test_security::test_permissoes`, `test_manager` |
+| 3 | HTTPS / cookies | `HTTPSOnlyMiddleware` recusa HTTP fora de loopback; `MAPA_PUBLIC_URL` http não-local impede o boot; `serve` recusa escutar na rede sem TLS. Cookie `Secure; HttpOnly; SameSite=Strict`. HSTS em HTTPS. WinRM sempre `https://` | `test_config`, `test_web`, `test_cli` |
+| 4 | Sessões no servidor + MFA | Token aleatório no cookie; banco guarda só o SHA-256. Expira por ociosidade e por tempo absoluto. Logout apaga a linha. Desativar usuário ou mudar papel derruba as sessões. TOTP obrigatório para operador/admin; token rotacionado após o MFA | `test_security`, `test_web` |
+| 5 | Rate limit persistente | Tabela `login_failures` (SQLite), por usuário e por IP, janela deslizante. Vale também para códigos TOTP | `test_security`, `test_web` |
+| 6 | Sem senha de servidor no navegador | Credenciais em `credentials.yaml` no servidor, que aponta para arquivos de chave e de senha. Suporta certificado SSH (curta duração). Senha WinRM é lida na hora e não aparece em `repr` nem em log | `test_catalogs` |
+| 7 | Auditoria | JSONL com `prev`/`hash` (SHA-256 do JSON canônico), `fsync` a cada linha, arquivo 0600. Último elo também no banco: detecta truncamento. Mascaramento de segredos (chaves sensíveis + padrões em texto). A saída dos comandos não é gravada, só o hash e o tamanho. Paginação lê de trás para frente em blocos | `test_audit`, `test_cli` |
+| 8 | Política de risco no servidor | Parâmetros validados e com quoting no servidor (`shlex.quote` / literal PowerShell). Risco `high` sempre exige aprovação, e quem pediu não pode aprovar. O aprovador precisa ter permissão própria. Na aprovação, as permissões do solicitante são conferidas de novo | `test_manager` |
+| 9 | Limites | Concorrência global (semáforo) e por usuário, máximo de alvos, timeout por ação limitado ao máximo, saída limitada (SSH encerra o canal ao estourar) | `test_manager`, `test_ssh` |
+| 10 | CSP e cabeçalhos | CSP `'self'` sem `unsafe-inline`; nenhum asset externo; Swagger desligado (carregaria CDN). Frontend monta o DOM só com `textContent`. Cabeçalhos `nosniff`, `DENY`, `no-referrer`, COOP/CORP, Permissions-Policy | `test_web` |
+| 11 | Supply chain / container | `requirements*.txt` com versões fixadas; `pip-audit` no CI; imagem roda como UID 10001 | CI |
+| 12 | Host key TOFU | `validate_host_public_key` roda na troca de chaves, antes da autenticação. Chave diferente da registrada derruba a conexão. `~/.ssh/known_hosts`, `~/.ssh/config`, o agente SSH e o GSSAPI não são usados. Para trocar uma chave legitimamente, um admin a esquece via API (ação auditada) | `test_ssh::test_chave_trocada_recusa_antes_de_autenticar` (servidor asyncssh real; confere que a autenticação nem começou) |
+
+## CSRF
+
+Além do `SameSite=Strict`, toda requisição que altera estado exige o cabeçalho `X-CSRF-Token`
+(valor guardado na sessão do servidor, comparado em tempo constante). Se o cabeçalho `Origin`
+vier, ele precisa ser a própria origem.
+
+## Limitações conhecidas (para resolver depois)
+
+- **Cadastro inicial de TOTP**: quem tem a senha de um operador que ainda não cadastrou o TOTP
+  pode cadastrar o seu próprio autenticador. Mitigação: o admin cria a conta e o usuário entra
+  logo em seguida. No futuro dá para usar um link de cadastro de uso único.
+- **Permissões no Windows**: `chmod 0600` só tem efeito real em POSIX. No Windows quem protege
+  é a ACL do diretório de dados. O container (Linux) aplica 0600 de verdade.
+- **Cancelamento WinRM**: pywinrm é síncrono. Cancelar marca a execução como cancelada, mas a
+  chamada termina sozinha pelo `operation_timeout_sec`.
+- **Saída das execuções** fica no banco (`runs.results_json`), visível para quem pode ver a
+  execução. Ela não vai para a auditoria.
+- **Auditoria e o próprio servidor**: o encadeamento detecta adulteração do arquivo, mas alguém
+  com acesso de escrita ao arquivo **e** ao banco pode reescrever os dois. Próximo passo:
+  exportar o elo de tempos em tempos para um lugar externo (syslog remoto ou bucket WORM).
+- **Rate limit de login**: um atacante pode bloquear o login de um usuário específico errando a
+  senha de propósito. O bloqueio dura só a janela (15 min) e fica registrado na auditoria.
