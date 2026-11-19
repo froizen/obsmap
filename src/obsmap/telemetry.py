@@ -31,13 +31,13 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import Span, Status, StatusCode
 from prometheus_client import CollectorRegistry
 
-from mapainfra import __version__
+from obsmap import __version__
 
-SERVICE_NAME = "mapainfra"
+SERVICE_NAME = "obsmap"
 LATENCY_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0]
 RUN_BUCKETS = [0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600]
 
-log = logging.getLogger("mapainfra")
+log = logging.getLogger("obsmap")
 
 
 class Telemetry:
@@ -58,8 +58,8 @@ class Telemetry:
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
             self.tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
-        self.tracer = self.tracer_provider.get_tracer("mapainfra", __version__)
-        meter = self.meter_provider.get_meter("mapainfra", __version__)
+        self.tracer = self.tracer_provider.get_tracer("obsmap", __version__)
+        meter = self.meter_provider.get_meter("obsmap", __version__)
 
         self.http_duration = meter.create_histogram(
             "http.server.request.duration",
@@ -163,7 +163,7 @@ def setup_logging(json_logs: bool = True, level: str = "INFO") -> None:
         if json_logs
         else logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
     )
-    for name in ("mapainfra", "uvicorn.error"):
+    for name in ("obsmap", "uvicorn.error"):
         logger = logging.getLogger(name)
         logger.handlers[:] = [handler]
         logger.setLevel(level)

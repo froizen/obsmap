@@ -9,13 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 from prometheus_client import generate_latest
 
-from mapainfra.config import Settings
-from mapainfra.datasources.base import NodeMetrics, Snapshot
-from mapainfra.inventory import Node
-from mapainfra.security.users import Role
-from mapainfra.telemetry import JsonFormatter, Telemetry
-from mapainfra.web.app import build_state, create_app
-from mapainfra.web.state import AppState
+from obsmap.config import Settings
+from obsmap.datasources.base import NodeMetrics, Snapshot
+from obsmap.inventory import Node
+from obsmap.security.users import Role
+from obsmap.telemetry import JsonFormatter, Telemetry
+from obsmap.web.app import build_state, create_app
+from obsmap.web.state import AppState
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 SENHA = "senha-bem-comprida-1"
@@ -97,7 +97,7 @@ def test_api_health(state: AppState) -> None:
 
 def test_log_json_com_trace_id() -> None:
     tel = Telemetry()
-    record = logging.LogRecord("mapainfra.x", logging.INFO, "f", 1, "olá", None, None)
+    record = logging.LogRecord("obsmap.x", logging.INFO, "f", 1, "olá", None, None)
     record.route = "/api/x"
     with tel.span("teste"):
         out = json.loads(JsonFormatter().format(record))

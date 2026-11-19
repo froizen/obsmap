@@ -22,4 +22,4 @@ EXPOSE 8000
 
 # Escutar em 0.0.0.0 exige TLS: ou --ssl-certfile/--ssl-keyfile, ou um proxy TLS na frente
 # com MAPA_BEHIND_PROXY=true e MAPA_FORWARDED_ALLOW_IPS=<IP do proxy>. Sem isso, não sobe.
-CMD ["mapainfra", "serve", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["obsmap", "serve", "--host", "0.0.0.0", "--port", "8000"]

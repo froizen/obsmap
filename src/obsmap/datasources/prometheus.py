@@ -16,9 +16,9 @@ from typing import Any
 
 import httpx
 
-from mapainfra.config import PrometheusSettings
-from mapainfra.datasources.base import Alert, DatasourceError, NodeMetrics, Snapshot
-from mapainfra.inventory import Node
+from obsmap.config import PrometheusSettings
+from obsmap.datasources.base import Alert, DatasourceError, NodeMetrics, Snapshot
+from obsmap.inventory import Node
 
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 

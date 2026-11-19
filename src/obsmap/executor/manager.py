@@ -12,17 +12,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from mapainfra.actions import Action, Catalog, ParamError
-from mapainfra.audit import AuditLog
-from mapainfra.config import Limits
-from mapainfra.credentials import Credentials
-from mapainfra.db import Database
-from mapainfra.executor.base import Runner, TargetResult
-from mapainfra.inventory import Inventory, Node
-from mapainfra.security.users import Role, User, UserStore
-from mapainfra.telemetry import Telemetry
+from obsmap.actions import Action, Catalog, ParamError
+from obsmap.audit import AuditLog
+from obsmap.config import Limits
+from obsmap.credentials import Credentials
+from obsmap.db import Database
+from obsmap.executor.base import Runner, TargetResult
+from obsmap.inventory import Inventory, Node
+from obsmap.security.users import Role, User, UserStore
+from obsmap.telemetry import Telemetry
 
-log = logging.getLogger("mapainfra.runs")
+log = logging.getLogger("obsmap.runs")
 
 
 class ExecError(Exception):

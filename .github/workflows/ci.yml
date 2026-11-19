@@ -37,9 +37,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build da imagem
-        run: docker build -t mapainfra:ci .
+        run: docker build -t obsmap:ci .
       - name: Imagem roda como não-root
-        run: test "$(docker run --rm --entrypoint id mapainfra:ci -u)" != "0"
+        run: test "$(docker run --rm --entrypoint id obsmap:ci -u)" != "0"
 
   demo:
     runs-on: ubuntu-latest
@@ -65,7 +65,7 @@ jobs:
           test "$n" = "3"
           # o Prometheus coleta as métricas do próprio painel
           for i in $(seq 1 30); do
-            curl -s 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22mapainfra%22%7D' | grep -q '"1"' && ok=1 && break
+            curl -s 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22obsmap%22%7D' | grep -q '"1"' && ok=1 && break
             sleep 2
           done
           test "$ok" = "1"

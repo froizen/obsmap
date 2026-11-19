@@ -8,10 +8,10 @@ from typing import Any
 import httpx
 import pytest
 
-from mapainfra.config import ConfigError, PrometheusSettings
-from mapainfra.datasources.base import DatasourceError
-from mapainfra.datasources.prometheus import MAX_RESPONSE_BYTES, PrometheusDatasource, Queries
-from mapainfra.inventory import Node
+from obsmap.config import ConfigError, PrometheusSettings
+from obsmap.datasources.base import DatasourceError
+from obsmap.datasources.prometheus import MAX_RESPONSE_BYTES, PrometheusDatasource, Queries
+from obsmap.inventory import Node
 
 Q = Queries()
 

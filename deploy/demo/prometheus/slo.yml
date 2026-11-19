@@ -1,26 +1,26 @@
 # Regras de gravação dos SLOs do painel. Detalhes em docs/observabilidade.md.
 groups:
-  - name: mapainfra-slo
+  - name: obsmap-slo
     rules:
       # --- Disponibilidade: % de requisições sem 5xx -------------------------------
       - record: mapa:http_requests:rate5m
-        expr: sum(rate(http_server_request_duration_seconds_count{job="mapainfra"}[5m]))
+        expr: sum(rate(http_server_request_duration_seconds_count{job="obsmap"}[5m]))
       - record: mapa:http_error_ratio:rate5m
         expr: >-
-          (sum(rate(http_server_request_duration_seconds_count{job="mapainfra",http_response_status_code=~"5.."}[5m]))
+          (sum(rate(http_server_request_duration_seconds_count{job="obsmap",http_response_status_code=~"5.."}[5m]))
           or vector(0))
-          / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="mapainfra"}[5m])), 1e-9)
+          / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="obsmap"}[5m])), 1e-9)
       - record: mapa:http_error_ratio:rate1h
         expr: >-
-          (sum(rate(http_server_request_duration_seconds_count{job="mapainfra",http_response_status_code=~"5.."}[1h]))
+          (sum(rate(http_server_request_duration_seconds_count{job="obsmap",http_response_status_code=~"5.."}[1h]))
           or vector(0))
-          / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="mapainfra"}[1h])), 1e-9)
+          / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="obsmap"}[1h])), 1e-9)
 
       # --- Latência: % de requisições da API abaixo de 250 ms ------------------------
       - record: mapa:api_latency_good_ratio:rate5m
         expr: >-
-          sum(rate(http_server_request_duration_seconds_bucket{job="mapainfra",http_route=~"/api/.*",le="0.25"}[5m]))
-          / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="mapainfra",http_route=~"/api/.*"}[5m])), 1e-9)
+          sum(rate(http_server_request_duration_seconds_bucket{job="obsmap",http_route=~"/api/.*",le="0.25"}[5m]))
+          / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="obsmap",http_route=~"/api/.*"}[5m])), 1e-9)
 
       # --- Frescor do mapa: dado de saúde com menos de 30 s --------------------------
       - record: mapa:health_fresh:bool

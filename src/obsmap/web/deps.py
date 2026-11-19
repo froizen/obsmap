@@ -9,9 +9,9 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 
-from mapainfra.security.sessions import COOKIE_NAME, Session
-from mapainfra.security.users import Role, User
-from mapainfra.web.state import AppState
+from obsmap.security.sessions import COOKIE_NAME, Session
+from obsmap.security.users import Role, User
+from obsmap.web.state import AppState
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 CSRF_HEADER = "X-CSRF-Token"

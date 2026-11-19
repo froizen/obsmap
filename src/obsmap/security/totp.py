@@ -7,7 +7,7 @@ import time
 
 import pyotp
 
-ISSUER = "mapainfra"
+ISSUER = "obsmap"
 STEP_SECONDS = 30
 
 

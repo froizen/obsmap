@@ -14,10 +14,10 @@ from typing import Any
 
 import asyncssh
 
-from mapainfra.credentials import SSHKeyCredential, WinRMCredential
-from mapainfra.db import Database
-from mapainfra.executor.base import CappedBuffer, TargetResult
-from mapainfra.inventory import Node
+from obsmap.credentials import SSHKeyCredential, WinRMCredential
+from obsmap.db import Database
+from obsmap.executor.base import CappedBuffer, TargetResult
+from obsmap.inventory import Node
 
 CONNECT_TIMEOUT_S = 10
 

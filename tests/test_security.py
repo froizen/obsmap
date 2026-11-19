@@ -3,11 +3,11 @@ from __future__ import annotations
 import pyotp
 import pytest
 
-from mapainfra.db import Database
-from mapainfra.security import passwords, totp
-from mapainfra.security.ratelimit import LoginLimiter
-from mapainfra.security.sessions import SessionStore
-from mapainfra.security.users import Role, UserError, UserStore
+from obsmap.db import Database
+from obsmap.security import passwords, totp
+from obsmap.security.ratelimit import LoginLimiter
+from obsmap.security.sessions import SessionStore
+from obsmap.security.users import Role, UserError, UserStore
 
 SENHA = "senha-bem-comprida-1"
 

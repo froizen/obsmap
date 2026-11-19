@@ -8,15 +8,15 @@ import os
 import sys
 from collections.abc import Sequence
 
-from mapainfra.actions import load_catalog
-from mapainfra.audit import AuditLog, verify
-from mapainfra.config import LOOPBACK_HOSTS, ConfigError, load_settings
-from mapainfra.credentials import load_credentials
-from mapainfra.db import Database
-from mapainfra.inventory import load_inventory
-from mapainfra.security.passwords import WeakPasswordError
-from mapainfra.security.sessions import SessionStore
-from mapainfra.security.users import Role, UserError, UserStore
+from obsmap.actions import load_catalog
+from obsmap.audit import AuditLog, verify
+from obsmap.config import LOOPBACK_HOSTS, ConfigError, load_settings
+from obsmap.credentials import load_credentials
+from obsmap.db import Database
+from obsmap.inventory import load_inventory
+from obsmap.security.passwords import WeakPasswordError
+from obsmap.security.sessions import SessionStore
+from obsmap.security.users import Role, UserError, UserStore
 
 
 def _csv(value: str) -> list[str]:
@@ -120,7 +120,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         return 1
     _ = settings  # já validado (HTTPS obrigatório fora de localhost)
     uvicorn.run(
-        "mapainfra.web.app:create_app",
+        "obsmap.web.app:create_app",
         factory=True,
         host=args.host,
         port=args.port,
@@ -135,7 +135,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="mapainfra")
+    p = argparse.ArgumentParser(prog="obsmap")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("create-user", help="cria usuário (senha pedida no terminal)")

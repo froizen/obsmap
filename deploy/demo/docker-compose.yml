@@ -2,7 +2,7 @@
 #
 #   cd deploy/demo
 #   docker compose up -d --build
-#   docker compose exec painel mapainfra create-user admin --role admin --groups '*' --actions '*'
+#   docker compose exec painel obsmap create-user admin --role admin --groups '*' --actions '*'
 #   abra https://localhost:8443  (certificado da CA interna do Caddy: aceite o aviso)
 #
 # Para ver um nó ficar vermelho:   docker compose stop web-02
@@ -10,7 +10,7 @@
 #
 # Portas publicadas só em 127.0.0.1. O painel não é publicado: só o Caddy fala com ele.
 
-name: mapainfra-demo
+name: obsmap-demo
 
 x-node: &node
   image: prom/node-exporter:v1.9.1
@@ -51,7 +51,7 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
-    image: mapainfra:dev
+    image: obsmap:dev
     restart: unless-stopped
     environment:
       MAPA_PUBLIC_URL: https://localhost:8443

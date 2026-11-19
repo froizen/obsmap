@@ -4,11 +4,11 @@ import time
 
 import pytest
 
-from mapainfra.config import Thresholds
-from mapainfra.datasources.base import Alert, DatasourceError, NodeMetrics, Snapshot
-from mapainfra.health import HealthService, classify
-from mapainfra.inventory import Inventory, Node
-from mapainfra.telemetry import Telemetry
+from obsmap.config import Thresholds
+from obsmap.datasources.base import Alert, DatasourceError, NodeMetrics, Snapshot
+from obsmap.health import HealthService, classify
+from obsmap.inventory import Inventory, Node
+from obsmap.telemetry import Telemetry
 
 T = Thresholds(cpu=90, memory=90, disk=90)
 

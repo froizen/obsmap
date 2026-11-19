@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from mapainfra.actions import Action, ParamError, load_catalog
-from mapainfra.credentials import WinRMCredential, load_credentials
-from mapainfra.inventory import Inventory, load_inventory
+from obsmap.actions import Action, ParamError, load_catalog
+from obsmap.credentials import WinRMCredential, load_credentials
+from obsmap.inventory import Inventory, load_inventory
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 

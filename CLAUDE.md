@@ -1,4 +1,4 @@
-# Mapa vivo de infraestrutura com ações de runbook (nome a definir)
+# obsmap: mapa vivo de infraestrutura com ações de runbook
 
 Painel web em Python/FastAPI que mostra a infraestrutura num **mapa com saúde em tempo real**
 (vinda da stack de observabilidade) e permite **executar runbooks** nos nós com problema,

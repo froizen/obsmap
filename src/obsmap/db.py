@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from mapainfra.fsutil import create_private_file
+from obsmap.fsutil import create_private_file
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (

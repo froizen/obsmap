@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from mapainfra.config import ConfigError, Settings
-from mapainfra.db import Database
+from obsmap.config import ConfigError, Settings
+from obsmap.db import Database
 
 
 def _settings(url: str) -> Settings:

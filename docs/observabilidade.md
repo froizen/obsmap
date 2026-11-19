@@ -12,7 +12,7 @@ navegadores ── GET /api/health a cada ~5 s (só lê o cache) ─────
 ```
 
 - **Uma** consulta ao Prometheus por intervalo, não importa quantas abas estejam abertas.
-- Consultas PromQL fixas no servidor ([prometheus.py](../src/mapainfra/datasources/prometheus.py)),
+- Consultas PromQL fixas no servidor ([prometheus.py](../src/obsmap/datasources/prometheus.py)),
   agregadas por `instance`. O casamento com o inventário é feito em Python, comparando com
   `labels.instance` do nó, sem interpolar nada em PromQL.
 - Se o Prometheus cair, o painel mantém o último estado e mostra um aviso. Depois de 3 intervalos
@@ -93,12 +93,12 @@ JSON em uma linha no stdout (`MAPA_LOG_JSON=false` para texto), com `trace_id`/`
 span ativo. Assim dá para ir de um log para o trace no Grafana (Loki → Tempo).
 
 ```json
-{"ts": "2026-11-19T14:08:06.073+00:00", "level": "INFO", "logger": "mapainfra.access",
+{"ts": "2026-11-19T14:08:06.073+00:00", "level": "INFO", "logger": "obsmap.access",
  "msg": "request", "trace_id": "89fd...", "span_id": "64d5...", "method": "GET",
  "route": "/api/health", "status": 200, "duration_ms": 9.2, "client": "127.0.0.1"}
 ```
 
-Loggers: `mapainfra.access` (uma linha por requisição), `mapainfra.health` (falhas da fonte de
-dados, com o detalhe que **não** vai para o navegador) e `mapainfra.runs` (execuções finalizadas).
+Loggers: `obsmap.access` (uma linha por requisição), `obsmap.health` (falhas da fonte de
+dados, com o detalhe que **não** vai para o navegador) e `obsmap.runs` (execuções finalizadas).
 Logs não substituem a auditoria: o registro oficial de quem fez o quê continua no `audit.log`
 encadeado.

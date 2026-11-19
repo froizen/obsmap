@@ -9,13 +9,13 @@ import pyotp
 import pytest
 from fastapi.testclient import TestClient
 
-from mapainfra.config import Settings
-from mapainfra.executor.base import TargetResult
-from mapainfra.inventory import Node
-from mapainfra.security.sessions import COOKIE_NAME
-from mapainfra.security.users import Role
-from mapainfra.web.app import build_state, create_app
-from mapainfra.web.state import AppState
+from obsmap.config import Settings
+from obsmap.executor.base import TargetResult
+from obsmap.inventory import Node
+from obsmap.security.sessions import COOKIE_NAME
+from obsmap.security.users import Role
+from obsmap.web.app import build_state, create_app
+from obsmap.web.state import AppState
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 SENHA = "senha-bem-comprida-1"
@@ -92,7 +92,7 @@ def test_http_fora_de_localhost_recusado(state: AppState) -> None:
 
 
 def test_html_sem_script_inline_nem_cdn() -> None:
-    html = (Path(__file__).parent.parent / "src/mapainfra/web/static/index.html").read_text()
+    html = (Path(__file__).parent.parent / "src/obsmap/web/static/index.html").read_text()
     assert "<script>" not in html and "style=" not in html
     assert "http://" not in html and "https://" not in html
 

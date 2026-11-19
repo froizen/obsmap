@@ -37,10 +37,10 @@ Rode tudo **da raiz do projeto**: banco, auditoria e credenciais ficam em `./dat
 (`MAPA_DATA_DIR`). As senhas são pedidas no terminal e precisam ter no mínimo 12 caracteres.
 
 ```powershell
-mapainfra create-user admin --role admin    --groups "*" --actions "*"
-mapainfra create-user ana   --role operator --groups web --actions "uptime,disk-usage,service-status,service-restart"
-mapainfra create-user leo   --role reader   --groups "web,db"
-mapainfra list-users
+obsmap create-user admin --role admin    --groups "*" --actions "*"
+obsmap create-user ana   --role operator --groups web --actions "uptime,disk-usage,service-status,service-restart"
+obsmap create-user leo   --role reader   --groups "web,db"
+obsmap list-users
 ```
 
 - **admin**: vê tudo, aprova, consulta a auditoria e gerencia usuários.
@@ -64,12 +64,12 @@ $env:MAPA_PROMETHEUS_URL = "http://127.0.0.1:9099"
 $env:MAPA_HEALTH_INTERVAL = "3"
 $env:MAPA_METRICS_PORT = "9464"
 $env:MAPA_LOG_JSON = "false"      # logs em texto, mais fáceis de ler no terminal
-mapainfra serve
+obsmap serve
 ```
 
 ```bash
 MAPA_PROMETHEUS_URL=http://127.0.0.1:9099 MAPA_HEALTH_INTERVAL=3 MAPA_METRICS_PORT=9464 \
-MAPA_LOG_JSON=false mapainfra serve
+MAPA_LOG_JSON=false obsmap serve
 ```
 
 Abra **http://localhost:8000**. HTTP só é aceito porque é localhost; de qualquer outro endereço
@@ -83,7 +83,7 @@ o painel recusa.
 3. Digite o código de 6 dígitos. Pronto, você está no mapa.
 
 Nos próximos logins o painel pede só o código. Se perder o celular:
-`mapainfra reset-totp admin` (também derruba as sessões abertas).
+`obsmap reset-totp admin` (também derruba as sessões abertas).
 
 ### A6. O mapa vivo
 
@@ -133,7 +133,7 @@ verdade, veja a seção C.
 - No terminal:
 
 ```powershell
-mapainfra verify-audit
+obsmap verify-audit
 # OK: 37 registros, cadeia íntegra
 ```
 
@@ -142,7 +142,7 @@ Para ver a detecção de adulteração, **faça uma cópia antes**:
 ```powershell
 Copy-Item data\audit.log data\audit.log.bak
 (Get-Content data\audit.log) -replace '"actor":"ana"', '"actor":"leo"' | Set-Content data\audit.log
-mapainfra verify-audit          # FALHA (linha N): hash da linha não confere
+obsmap verify-audit          # FALHA (linha N): hash da linha não confere
 Copy-Item data\audit.log.bak data\audit.log -Force
 ```
 
@@ -166,7 +166,7 @@ Requisitos: Docker com Compose v2.
 cd deploy/demo
 docker compose up -d --build
 docker compose ps                     # painel deve ficar "healthy"
-docker compose exec -it painel mapainfra create-user admin --role admin --groups '*' --actions '*'
+docker compose exec -it painel obsmap create-user admin --role admin --groups '*' --actions '*'
 ```
 
 - Painel: **https://localhost:8443**. O certificado vem da CA interna do Caddy, então aceite o
@@ -203,10 +203,10 @@ Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down 
    `data/credentials.yaml` e aponte para a chave SSH do usuário de serviço. No servidor alvo,
    esse usuário precisa de `sudo -n` só para os comandos do catálogo.
 4. **TLS**: atrás de um proxy (nginx, Caddy, Traefik), rode
-   `mapainfra serve --host 0.0.0.0 --behind-proxy --forwarded-allow-ips <IP do proxy>` e defina
+   `obsmap serve --host 0.0.0.0 --behind-proxy --forwarded-allow-ips <IP do proxy>` e defina
    `MAPA_PUBLIC_URL=https://mapa.suaempresa`. Sem proxy:
-   `mapainfra serve --host 0.0.0.0 --ssl-certfile cert.pem --ssl-keyfile key.pem`.
-5. **Valide antes de subir**: `mapainfra check-config`.
+   `obsmap serve --host 0.0.0.0 --ssl-certfile cert.pem --ssl-keyfile key.pem`.
+5. **Valide antes de subir**: `obsmap check-config`.
 6. **Coleta das métricas do painel**: `MAPA_METRICS_PORT=9464` e um job no seu Prometheus
    (veja `deploy/demo/prometheus/`).
 

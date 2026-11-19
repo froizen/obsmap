@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from mapainfra.config import Settings
-from mapainfra.datasources.base import Datasource
+from obsmap.config import Settings
+from obsmap.datasources.base import Datasource
 
 
 def build_datasource(settings: Settings) -> Datasource | None:
     if settings.prometheus.url:
-        from mapainfra.datasources.prometheus import PrometheusDatasource
+        from obsmap.datasources.prometheus import PrometheusDatasource
 
         return PrometheusDatasource(settings.prometheus)
     return None

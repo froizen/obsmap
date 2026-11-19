@@ -7,10 +7,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from mapainfra.security import totp
-from mapainfra.security.sessions import COOKIE_NAME, Session
-from mapainfra.security.users import User
-from mapainfra.web.deps import AnySession, StateDep, client_ip
+from obsmap.security import totp
+from obsmap.security.sessions import COOKIE_NAME, Session
+from obsmap.security.users import User
+from obsmap.web.deps import AnySession, StateDep, client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 

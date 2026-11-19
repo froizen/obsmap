@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from mapainfra import cli
+from obsmap import cli
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 

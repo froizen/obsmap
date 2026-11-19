@@ -7,10 +7,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from mapainfra.executor.manager import ExecError
-from mapainfra.security.passwords import WeakPasswordError
-from mapainfra.security.users import Role, User, UserError
-from mapainfra.web.deps import Admin, Operator, Reader, StateDep
+from obsmap.executor.manager import ExecError
+from obsmap.security.passwords import WeakPasswordError
+from obsmap.security.users import Role, User, UserError
+from obsmap.web.deps import Admin, Operator, Reader, StateDep
 
 router = APIRouter(prefix="/api", tags=["api"])
 

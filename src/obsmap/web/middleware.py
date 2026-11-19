@@ -11,10 +11,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from mapainfra.config import LOOPBACK_HOSTS
-from mapainfra.telemetry import Telemetry
+from obsmap.config import LOOPBACK_HOSTS
+from obsmap.telemetry import Telemetry
 
-access_log = logging.getLogger("mapainfra.access")
+access_log = logging.getLogger("obsmap.access")
 
 CSP = "; ".join(
     [

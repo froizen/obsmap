@@ -7,7 +7,7 @@ import secrets
 import time
 from dataclasses import dataclass
 
-from mapainfra.db import Database
+from obsmap.db import Database
 
 COOKIE_NAME = "mapa_session"
 

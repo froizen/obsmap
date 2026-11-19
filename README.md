@@ -1,4 +1,4 @@
-# mapainfra (nome provisório)
+# obsmap
 
 Painel **self-hosted** que mostra a infraestrutura num **mapa com saúde em tempo real** (vinda do
 Prometheus) e permite executar ações pré-aprovadas nos nós, com auditoria encadeada por hash,
@@ -36,9 +36,9 @@ Docker e o uso na sua infra.
 ```bash
 python -m venv .venv && source .venv/Scripts/activate  # Linux/macOS: .venv/bin/activate
 pip install -r requirements-dev.txt && pip install --no-deps -e .
-mapainfra create-user admin --role admin --groups '*' --actions '*'
+obsmap create-user admin --role admin --groups '*' --actions '*'
 python tools/fake_prometheus.py &                     # Prometheus falso para desenvolvimento
-MAPA_PROMETHEUS_URL=http://127.0.0.1:9099 mapainfra serve   # http://localhost:8000
+MAPA_PROMETHEUS_URL=http://127.0.0.1:9099 obsmap serve   # http://localhost:8000
 ```
 
 Demo completa: `cd deploy/demo && docker compose up -d --build` e depois **https://localhost:8443**.
@@ -47,12 +47,12 @@ Demo completa: `cd deploy/demo && docker compose up -d --build` e depois **https
 
 | Comando | O que faz |
 |---|---|
-| `mapainfra create-user NOME --role reader\|operator\|admin --groups a,b --actions x,y` | cria usuário (senha pedida no terminal) |
-| `mapainfra list-users` | lista usuários, papéis e permissões |
-| `mapainfra reset-totp NOME` | remove o TOTP e derruba as sessões do usuário |
-| `mapainfra verify-audit` | confere a cadeia de hash (sai com código 2 se adulterada) |
-| `mapainfra check-config` | valida inventário, ações e credenciais |
-| `mapainfra serve [--ssl-certfile/--ssl-keyfile \| --behind-proxy]` | sobe o painel |
+| `obsmap create-user NOME --role reader\|operator\|admin --groups a,b --actions x,y` | cria usuário (senha pedida no terminal) |
+| `obsmap list-users` | lista usuários, papéis e permissões |
+| `obsmap reset-totp NOME` | remove o TOTP e derruba as sessões do usuário |
+| `obsmap verify-audit` | confere a cadeia de hash (sai com código 2 se adulterada) |
+| `obsmap check-config` | valida inventário, ações e credenciais |
+| `obsmap serve [--ssl-certfile/--ssl-keyfile \| --behind-proxy]` | sobe o painel |
 
 ## Configuração (variáveis de ambiente)
 
@@ -90,7 +90,7 @@ demo inteira**, verificando que o Prometheus coleta os nós e o próprio painel.
 ## Estrutura
 
 ```
-src/mapainfra/
+src/obsmap/
   config.py, db.py, audit.py            configuração, SQLite, auditoria encadeada
   inventory.py, actions.py, credentials.py
   datasources/  base (interface), prometheus

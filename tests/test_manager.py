@@ -7,15 +7,15 @@ from typing import Any
 
 import pytest
 
-from mapainfra.actions import Catalog
-from mapainfra.audit import AuditLog, verify
-from mapainfra.config import Limits
-from mapainfra.credentials import Credentials
-from mapainfra.db import Database
-from mapainfra.executor.base import TargetResult
-from mapainfra.executor.manager import ExecError, ExecutionManager
-from mapainfra.inventory import Inventory, Node
-from mapainfra.security.users import Role, UserStore
+from obsmap.actions import Catalog
+from obsmap.audit import AuditLog, verify
+from obsmap.config import Limits
+from obsmap.credentials import Credentials
+from obsmap.db import Database
+from obsmap.executor.base import TargetResult
+from obsmap.executor.manager import ExecError, ExecutionManager
+from obsmap.inventory import Inventory, Node
+from obsmap.security.users import Role, UserStore
 
 SENHA = "senha-bem-comprida-1"
 

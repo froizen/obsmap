@@ -13,12 +13,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from mapainfra.config import Thresholds
-from mapainfra.datasources.base import Datasource, DatasourceError, NodeMetrics
-from mapainfra.inventory import Inventory
-from mapainfra.telemetry import Telemetry
+from obsmap.config import Thresholds
+from obsmap.datasources.base import Datasource, DatasourceError, NodeMetrics
+from obsmap.inventory import Inventory
+from obsmap.telemetry import Telemetry
 
-log = logging.getLogger("mapainfra.health")
+log = logging.getLogger("obsmap.health")
 
 Status = Literal["ok", "warning", "critical", "down", "unknown"]
 STALE_FACTOR = 3  # sem sucesso há mais de 3 intervalos: dados viram "desconhecido"

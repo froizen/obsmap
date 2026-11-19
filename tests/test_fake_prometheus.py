@@ -13,10 +13,10 @@ from types import ModuleType
 import httpx
 import pytest
 
-from mapainfra.config import PrometheusSettings, Thresholds
-from mapainfra.datasources.prometheus import PrometheusDatasource
-from mapainfra.health import classify
-from mapainfra.inventory import load_inventory
+from obsmap.config import PrometheusSettings, Thresholds
+from obsmap.datasources.prometheus import PrometheusDatasource
+from obsmap.health import classify
+from obsmap.inventory import load_inventory
 
 ROOT = Path(__file__).parent.parent
 

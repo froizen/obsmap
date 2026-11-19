@@ -11,33 +11,33 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from mapainfra.actions import load_catalog
-from mapainfra.audit import AuditLog
-from mapainfra.config import Settings, load_settings
-from mapainfra.credentials import load_credentials
-from mapainfra.datasources import build_datasource
-from mapainfra.datasources.base import Datasource
-from mapainfra.db import Database
-from mapainfra.executor.base import Runner
-from mapainfra.executor.manager import ExecutionManager
-from mapainfra.executor.ssh import HostKeyStore, SSHRunner
-from mapainfra.executor.winrm import WinRMRunner
-from mapainfra.health import HealthService
-from mapainfra.inventory import load_inventory
-from mapainfra.security.ratelimit import LoginLimiter
-from mapainfra.security.sessions import SessionStore
-from mapainfra.security.users import UserStore
-from mapainfra.telemetry import Telemetry, setup_logging
-from mapainfra.web import routes_api, routes_auth
-from mapainfra.web.middleware import (
+from obsmap.actions import load_catalog
+from obsmap.audit import AuditLog
+from obsmap.config import Settings, load_settings
+from obsmap.credentials import load_credentials
+from obsmap.datasources import build_datasource
+from obsmap.datasources.base import Datasource
+from obsmap.db import Database
+from obsmap.executor.base import Runner
+from obsmap.executor.manager import ExecutionManager
+from obsmap.executor.ssh import HostKeyStore, SSHRunner
+from obsmap.executor.winrm import WinRMRunner
+from obsmap.health import HealthService
+from obsmap.inventory import load_inventory
+from obsmap.security.ratelimit import LoginLimiter
+from obsmap.security.sessions import SessionStore
+from obsmap.security.users import UserStore
+from obsmap.telemetry import Telemetry, setup_logging
+from obsmap.web import routes_api, routes_auth
+from obsmap.web.middleware import (
     HTTPSOnlyMiddleware,
     SecurityHeadersMiddleware,
     TelemetryMiddleware,
 )
-from mapainfra.web.state import AppState
+from obsmap.web.state import AppState
 
 STATIC_DIR = Path(__file__).parent / "static"
-log = logging.getLogger("mapainfra")
+log = logging.getLogger("obsmap")
 
 
 def build_state(
@@ -129,7 +129,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         state.audit.append("app.stopped", None, {})
 
     app = FastAPI(
-        title="mapainfra",
+        title="obsmap",
         lifespan=lifespan,
         docs_url=None,  # sem Swagger UI (carregaria assets externos)
         redoc_url=None,
@@ -156,6 +156,6 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
 
 
 def _version() -> str:
-    from mapainfra import __version__
+    from obsmap import __version__
 
     return __version__

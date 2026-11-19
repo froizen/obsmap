@@ -22,8 +22,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from mapainfra.db import Database
-from mapainfra.fsutil import create_private_file
+from obsmap.db import Database
+from obsmap.fsutil import create_private_file
 
 GENESIS = "0" * 64
 MASK = "***"

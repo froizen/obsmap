@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from mapainfra.audit import AuditLog, _iter_lines_reverse, mask_data, mask_secrets, verify
-from mapainfra.db import Database
+from obsmap.audit import AuditLog, _iter_lines_reverse, mask_data, mask_secrets, verify
+from obsmap.db import Database
 
 
 @pytest.fixture

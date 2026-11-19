@@ -10,9 +10,9 @@ import asyncio
 import time
 from typing import Any
 
-from mapainfra.credentials import SSHKeyCredential, WinRMCredential
-from mapainfra.executor.base import CappedBuffer, TargetResult
-from mapainfra.inventory import Node
+from obsmap.credentials import SSHKeyCredential, WinRMCredential
+from obsmap.executor.base import CappedBuffer, TargetResult
+from obsmap.inventory import Node
 
 
 def _run_blocking(

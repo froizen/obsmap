@@ -8,8 +8,8 @@ import time
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from mapainfra.db import Database
-from mapainfra.security import passwords
+from obsmap.db import Database
+from obsmap.security import passwords
 
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
 WILDCARD = "*"

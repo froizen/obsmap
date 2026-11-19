@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from mapainfra.db import Database
+from obsmap.db import Database
 
 
 class LoginLimiter:

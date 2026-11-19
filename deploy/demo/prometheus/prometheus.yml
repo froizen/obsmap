@@ -12,7 +12,7 @@ scrape_configs:
       - targets: ["web-01:9100", "web-02:9100", "db-01:9100"]
 
   # O próprio painel, instrumentado com OpenTelemetry (exporter Prometheus).
-  - job_name: mapainfra
+  - job_name: obsmap
     static_configs:
       - targets: ["painel:9464"]
 

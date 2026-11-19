@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, Protocol
 
-from mapainfra.credentials import SSHKeyCredential, WinRMCredential
-from mapainfra.inventory import Node
+from obsmap.credentials import SSHKeyCredential, WinRMCredential
+from obsmap.inventory import Node
 
 TargetStatus = Literal["ok", "failed", "timeout", "cancelled", "refused", "error", "truncated"]
 

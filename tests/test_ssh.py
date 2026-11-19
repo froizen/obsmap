@@ -9,10 +9,10 @@ from typing import Any
 import asyncssh
 import pytest
 
-from mapainfra.credentials import SSHKeyCredential
-from mapainfra.db import Database
-from mapainfra.executor.ssh import HostKeyStore, SSHRunner
-from mapainfra.inventory import Node
+from obsmap.credentials import SSHKeyCredential
+from obsmap.db import Database
+from obsmap.executor.ssh import HostKeyStore, SSHRunner
+from obsmap.inventory import Node
 
 
 class _Server(asyncssh.SSHServer):

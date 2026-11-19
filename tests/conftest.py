@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from mapainfra.db import Database
+from obsmap.db import Database
 
 
 @pytest.fixture

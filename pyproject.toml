@@ -3,7 +3,7 @@ requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mapainfra"
+name = "obsmap"
 version = "0.1.0"
 description = "Mapa vivo de infraestrutura com ações de runbook auditadas"
 requires-python = ">=3.12,<3.13"
@@ -26,13 +26,13 @@ dependencies = [
 ]
 
 [project.scripts]
-mapainfra = "mapainfra.cli:main"
+obsmap = "obsmap.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-mapainfra = ["web/static/*"]
+obsmap = ["web/static/*"]
 
 [tool.ruff]
 line-length = 100

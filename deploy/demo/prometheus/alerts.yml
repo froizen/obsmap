@@ -37,15 +37,15 @@ groups:
         annotations:
           summary: "Disco quase cheio em {{ $labels.instance }} ({{ $labels.mountpoint }})"
 
-  - name: mapainfra
+  - name: obsmap
     rules:
       - alert: MapaPainelFora
-        expr: up{job="mapainfra"} == 0
+        expr: up{job="obsmap"} == 0
         for: 30s
         labels:
           severity: critical
         annotations:
-          summary: "O painel mapainfra não está respondendo às coletas"
+          summary: "O painel obsmap não está respondendo às coletas"
 
       - alert: MapaDadosDeSaudeAtrasados
         expr: mapa_health_data_age_seconds > 30
