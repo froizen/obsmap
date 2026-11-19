@@ -1,0 +1,168 @@
+"""Prometheus FALSO para testar o mapa sem Docker (só biblioteca padrão).
+
+Responde /api/v1/query e /api/v1/alerts no formato do Prometheus, para as instâncias
+do inventário de exemplo. Controle o estado pelo navegador ou curl:
+
+    python tools/fake_prometheus.py                 # escuta em 127.0.0.1:9099
+    curl http://127.0.0.1:9099/control/down/web-02  # derruba (up=0 + alerta crítico)
+    curl http://127.0.0.1:9099/control/up/web-02    # volta
+    curl http://127.0.0.1:9099/control/cpu/web-01/96   # CPU alta (alerta warning)
+    curl http://127.0.0.1:9099/control/disk/db-01/93
+    curl http://127.0.0.1:9099/control/reset
+    curl http://127.0.0.1:9099/control/state
+
+Não use em produção: é só uma ferramenta de desenvolvimento.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import threading
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+DEFAULT = {
+    "web-01:9100": {"up": 1, "cpu": 23.0, "memory": 41.0, "disk": 37.0},
+    "web-02:9100": {"up": 1, "cpu": 31.0, "memory": 48.0, "disk": 52.0},
+    "db-01:9100": {"up": 1, "cpu": 12.0, "memory": 66.0, "disk": 71.0},
+    "win-01:9182": {"up": 1, "cpu": 8.0, "memory": 58.0, "disk": 44.0},
+}
+
+_lock = threading.Lock()
+_state: dict[str, dict[str, float]] = {}
+_since: dict[tuple[str, str], str] = {}
+
+
+def reset() -> None:
+    with _lock:
+        _state.clear()
+        _state.update({k: dict(v) for k, v in DEFAULT.items()})
+        _since.clear()
+
+
+def _instance(short: str) -> str | None:
+    return next((k for k in _state if k == short or k.split(":")[0] == short), None)
+
+
+def _vector(metric: str) -> dict[str, Any]:
+    now = datetime.now(UTC).timestamp()
+    result = []
+    with _lock:
+        for inst, v in _state.items():
+            if metric != "up" and not v["up"]:
+                continue  # alvo fora do ar não tem métricas
+            result.append({"metric": {"instance": inst}, "value": [now, str(v[metric])]})
+    return {"status": "success", "data": {"resultType": "vector", "result": result}}
+
+
+def _alert(inst: str, name: str, severity: str, summary: str) -> dict[str, Any]:
+    key = (inst, name)
+    _since.setdefault(key, datetime.now(UTC).isoformat())
+    return {
+        "labels": {"alertname": name, "instance": inst, "severity": severity, "job": "node"},
+        "annotations": {"summary": summary},
+        "state": "firing",
+        "activeAt": _since[key],
+        "value": "1",
+    }
+
+
+def _alerts() -> dict[str, Any]:
+    alerts = []
+    with _lock:
+        active: set[tuple[str, str]] = set()
+        for inst, v in _state.items():
+            host = inst.split(":")[0]
+            if not v["up"]:
+                alerts.append(_alert(inst, "InstanceDown", "critical", f"{host} fora do ar"))
+                active.add((inst, "InstanceDown"))
+                continue
+            for metric, name, limit in (("cpu", "HighCPU", 85), ("disk", "DiskAlmostFull", 90)):
+                if v[metric] > limit:
+                    alerts.append(
+                        _alert(inst, name, "warning", f"{host}: {metric} em {v[metric]:.0f}%")
+                    )
+                    active.add((inst, name))
+        for key in list(_since):
+            if key not in active:
+                del _since[key]
+    return {"status": "success", "data": {"alerts": alerts}}
+
+
+def _which(query: str) -> str:
+    if "cpu" in query:
+        return "cpu"
+    if "memory" in query.lower():
+        return "memory"
+    if "filesystem" in query or "logical_disk" in query:
+        return "disk"
+    return "up"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _json(self, code: int, body: Any) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        url = urlsplit(self.path)
+        parts = [p for p in url.path.split("/") if p]
+        if url.path == "/api/v1/query":
+            query = parse_qs(url.query).get("query", [""])[0]
+            return self._json(200, _vector(_which(query)))
+        if url.path == "/api/v1/alerts":
+            return self._json(200, _alerts())
+        if parts[:1] == ["control"]:
+            return self._control(parts[1:])
+        self._json(404, {"status": "error", "error": "not found"})
+
+    def _control(self, args: list[str]) -> None:
+        if args == ["reset"]:
+            reset()
+        elif args == ["state"]:
+            pass
+        elif len(args) >= 2 and args[0] in {"down", "up", "cpu", "memory", "disk"}:
+            inst = _instance(args[1])
+            if inst is None:
+                return self._json(404, {"error": f"instância desconhecida: {args[1]}"})
+            with _lock:
+                if args[0] in {"down", "up"}:
+                    _state[inst]["up"] = 1 if args[0] == "up" else 0
+                else:
+                    try:
+                        _state[inst][args[0]] = max(0.0, min(100.0, float(args[2])))
+                    except (IndexError, ValueError):
+                        return self._json(400, {"error": "use /control/<métrica>/<nó>/<valor>"})
+        else:
+            return self._json(400, {"error": "comando inválido", "doc": __doc__})
+        with _lock:
+            return self._json(200, _state)
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # silencioso
+        pass
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Prometheus falso para desenvolvimento")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=9099)
+    args = ap.parse_args()
+    reset()
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Prometheus falso em http://{args.host}:{args.port} (Ctrl+C para sair)")
+    print(f"Controle: http://{args.host}:{args.port}/control/down/web-02")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

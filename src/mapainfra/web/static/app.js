@@ -10,7 +10,18 @@ const state = {
   actions: [],
   selected: null,
   auditCursor: null,
+  health: null,
 };
+
+const HEALTH_LABEL = {
+  ok: "ok",
+  warning: "atenção",
+  critical: "crítico",
+  down: "fora do ar",
+  unknown: "sem dados",
+};
+// Ordem de gravidade: o mapa mostra os piores primeiro dentro de cada grupo.
+const SEVERITY = { down: 0, critical: 1, warning: 2, unknown: 3, ok: 4 };
 
 // ---------- utilitários ----------
 
@@ -162,6 +173,7 @@ async function loadMain() {
   const [inventory, actions] = await Promise.all([api("/api/inventory"), api("/api/actions")]);
   state.inventory = inventory;
   state.actions = actions;
+  await loadHealth();
   renderMap();
   renderPanel();
   await loadRuns();
@@ -171,29 +183,93 @@ async function loadMain() {
   startPolling();
 }
 
+function nodeHealth(name) {
+  return state.health?.nodes?.[name] || { status: "unknown", reasons: [], alerts: [] };
+}
+
+async function loadHealth() {
+  try {
+    state.health = await api("/api/health");
+  } catch (e) {
+    if (e.status === 401) return handleExpired();
+    state.health = null;
+  }
+  renderHealthHeader();
+}
+
+function renderHealthHeader() {
+  const h = state.health;
+  const banner = $("#health-banner");
+  const fresh = $("#health-freshness");
+  const summary = $("#health-summary");
+  summary.replaceChildren();
+  if (!h) {
+    banner.hidden = false;
+    banner.textContent = "Não foi possível obter a saúde dos nós.";
+    fresh.textContent = "";
+    return;
+  }
+  if (!h.datasource) {
+    banner.hidden = false;
+    banner.textContent = "Nenhuma fonte de dados configurada (defina MAPA_PROMETHEUS_URL).";
+  } else if (h.stale || h.error) {
+    banner.hidden = false;
+    banner.textContent = h.error
+      ? `Fonte de dados (${h.datasource}) indisponível; mostrando o último estado conhecido.`
+      : "Dados de saúde desatualizados.";
+  } else {
+    banner.hidden = true;
+  }
+  fresh.textContent = h.age_s === null ? "" : `atualizado há ${Math.round(h.age_s)}s via ${h.datasource}`;
+  const counts = {};
+  for (const n of Object.values(h.nodes)) counts[n.status] = (counts[n.status] || 0) + 1;
+  for (const status of ["down", "critical", "warning", "ok", "unknown"]) {
+    if (!counts[status]) continue;
+    summary.append(
+      el(
+        "span",
+        { class: `pill pill-${status}` },
+        el("span", { class: `dot dot-${status}` }),
+        `${counts[status]} ${HEALTH_LABEL[status]}`,
+      ),
+    );
+  }
+}
+
 function renderMap() {
   const map = $("#map");
   map.replaceChildren();
   for (const [name, group] of Object.entries(state.inventory.groups)) {
-    const nodes = state.inventory.nodes.filter((n) => n.group === name);
-    const cards = nodes.map((n) =>
-      el(
+    const nodes = state.inventory.nodes
+      .filter((n) => n.group === name)
+      .sort(
+        (a, b) =>
+          SEVERITY[nodeHealth(a.name).status] - SEVERITY[nodeHealth(b.name).status] ||
+          a.name.localeCompare(b.name),
+      );
+    const cards = nodes.map((n) => {
+      const h = nodeHealth(n.name);
+      const firing = (h.alerts || []).filter((a) => a.state === "firing").length;
+      const cpu = h.cpu_pct !== null && h.cpu_pct !== undefined ? ` · CPU ${Math.round(h.cpu_pct)}%` : "";
+      return el(
         "button",
         {
           type: "button",
-          class: `node ${state.selected === n.name ? "selected" : ""}`,
+          class: `node node-${h.status} ${state.selected === n.name ? "selected" : ""}`,
           "aria-pressed": state.selected === n.name ? "true" : "false",
+          "aria-label": `${n.name}: ${HEALTH_LABEL[h.status]}`,
+          title: h.reasons?.length ? h.reasons.join(" | ") : HEALTH_LABEL[h.status],
           onclick: () => {
             state.selected = n.name;
             renderMap();
             renderPanel();
           },
         },
-        el("span", { class: "dot dot-unknown", title: "sem dados de saúde" }),
+        el("span", { class: `dot dot-${h.status}` }),
         el("span", { class: "node-name" }, n.name),
-        el("span", { class: "node-os" }, n.os),
-      ),
-    );
+        el("span", { class: "node-os" }, n.os, cpu, firing ? ` · ${firing} alerta(s)` : ""),
+      );
+    });
     map.append(
       el(
         "div",
@@ -210,6 +286,46 @@ function selectedNode() {
   return state.inventory.nodes.find((n) => n.name === state.selected) || null;
 }
 
+function meter(label, value) {
+  if (value === null || value === undefined) {
+    return el("div", { class: "meter" }, el("span", {}, label), el("span", { class: "muted" }, "sem dado"), el("span"));
+  }
+  const pct = Math.max(0, Math.min(100, value));
+  const level = pct >= 90 ? "bad" : pct >= 75 ? "warn" : "ok";
+  const bar = el("progress", { max: "100", value: String(pct), class: `bar bar-${level}` });
+  return el("div", { class: "meter" }, el("span", {}, label), bar, el("span", {}, `${pct.toFixed(0)}%`));
+}
+
+function renderNodeHealth(node) {
+  const h = nodeHealth(node.name);
+  const status = $("#panel-status");
+  status.hidden = false;
+  status.className = `node-status status-${h.status}`;
+  status.replaceChildren(el("span", { class: `dot dot-${h.status}` }), ` ${HEALTH_LABEL[h.status]}`);
+  const parts = [];
+  if (h.reasons?.length) parts.push(el("ul", { class: "reasons" }, h.reasons.map((r) => el("li", {}, r))));
+  parts.push(meter("CPU", h.cpu_pct), meter("Memória", h.memory_pct), meter("Disco", h.disk_pct));
+  const alerts = h.alerts || [];
+  if (alerts.length) {
+    parts.push(el("h3", { class: "subhead" }, "Alertas"));
+    for (const a of alerts) {
+      const firing = a.state === "firing";
+      parts.push(
+        el(
+          "div",
+          { class: `alert ${firing ? `alert-${a.severity}` : "alert-pending"}` },
+          el("strong", {}, a.name),
+          ` · ${a.severity} · ${firing ? "disparado" : "pendente"}`,
+          a.active_at ? ` desde ${fmtTime(a.active_at)}` : "",
+          a.summary ? el("div", {}, a.summary) : null,
+          a.description ? el("div", { class: "muted" }, a.description) : null,
+        ),
+      );
+    }
+  }
+  $("#panel-health").replaceChildren(...parts);
+}
+
 function renderPanel() {
   const node = selectedNode();
   const form = $("#form-run");
@@ -218,10 +334,13 @@ function renderPanel() {
   $("#panel-noactions").hidden = true;
   if (!node) {
     $("#panel-title").textContent = "Selecione um nó";
+    $("#panel-status").hidden = true;
+    $("#panel-health").replaceChildren();
     form.hidden = true;
     return;
   }
   $("#panel-title").textContent = node.name;
+  renderNodeHealth(node);
   const rows = [
     ["Grupo", node.group],
     ["SO", node.os],
@@ -425,18 +544,34 @@ $("#btn-audit-reload").addEventListener("click", () => loadAudit(true));
 
 // ---------- polling ----------
 
+// O navegador lê /api/health (cache em memória no servidor), nunca o Prometheus direto.
 let pollTimer = null;
+let healthTimer = null;
+
+async function refreshHealth() {
+  await loadHealth();
+  renderMap();
+  // só a parte de saúde do painel: não apaga o que o operador está digitando
+  const node = selectedNode();
+  if (node) renderNodeHealth(node);
+}
 
 function startPolling() {
   stopPolling();
   pollTimer = setInterval(() => {
     if (!document.hidden) loadRuns().catch(() => {});
   }, 4000);
+  const every = Math.max(2, Math.min(state.health?.interval_s || 5, 15)) * 1000;
+  healthTimer = setInterval(() => {
+    if (!document.hidden) refreshHealth().catch(() => {});
+  }, every);
 }
 
 function stopPolling() {
   if (pollTimer) clearInterval(pollTimer);
+  if (healthTimer) clearInterval(healthTimer);
   pollTimer = null;
+  healthTimer = null;
 }
 
 function handleExpired() {

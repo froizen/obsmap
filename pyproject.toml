@@ -44,6 +44,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC"]
 ignore = ["S101"]  # assert é permitido (testes)
 
 [tool.ruff.lint.per-file-ignores]
+"tools/*" = ["S104", "E501"]
 "tests/*" = ["S104", "S105", "S106", "S108"]
 
 [tool.mypy]

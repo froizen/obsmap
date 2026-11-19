@@ -128,6 +128,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         proxy_headers=args.behind_proxy,
         forwarded_allow_ips=args.forwarded_allow_ips if args.behind_proxy else None,
         server_header=False,
+        access_log=False,  # o TelemetryMiddleware já gera o log de acesso em JSON
     )
     return 0
 

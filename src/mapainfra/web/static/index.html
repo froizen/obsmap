@@ -54,15 +54,24 @@
         <section class="card">
           <div class="card-head">
             <h2>Mapa</h2>
-            <span class="legend">
-              <span class="dot dot-unknown"></span> sem dados de saúde (etapa 2)
-            </span>
+            <span id="health-freshness" class="muted"></span>
           </div>
+          <p id="health-banner" class="flash flash-error" hidden></p>
+          <div id="health-summary" class="summary" aria-label="Resumo de saúde"></div>
           <div id="map" class="map"></div>
+          <p class="legend">
+            <span><span class="dot dot-ok"></span> ok</span>
+            <span><span class="dot dot-warning"></span> atenção</span>
+            <span><span class="dot dot-critical"></span> crítico</span>
+            <span><span class="dot dot-down"></span> fora do ar</span>
+            <span><span class="dot dot-unknown"></span> sem dados</span>
+          </p>
         </section>
 
         <aside id="panel" class="card panel">
           <h2 id="panel-title">Selecione um nó</h2>
+          <p id="panel-status" class="node-status" hidden></p>
+          <div id="panel-health"></div>
           <dl id="panel-details" class="details"></dl>
           <form id="form-run" hidden>
             <label>Ação <select id="run-action" name="action"></select></label>
