@@ -10,6 +10,6 @@ from obsmap.db import Database
 
 @pytest.fixture
 def db(tmp_path: Path) -> Iterator[Database]:
-    database = Database(tmp_path / "mapa.db")
+    database = Database(tmp_path / "obsmap.db")
     yield database
     database.close()

@@ -241,9 +241,9 @@ class ExecutionManager:
         results: list[TargetResult] = []
         started = time.perf_counter()
         attributes: dict[str, str | int] = {
-            "mapa.run.id": run_id,
-            "mapa.action": prep.action.id,
-            "mapa.targets": len(prep.nodes),
+            "obsmap.run.id": run_id,
+            "obsmap.action": prep.action.id,
+            "obsmap.targets": len(prep.nodes),
         }
         with self.telemetry.tracer.start_as_current_span(
             "run.execute", attributes=attributes
@@ -260,7 +260,7 @@ class ExecutionManager:
                     TargetResult(n.name, "error", error=type(exc).__name__) for n in prep.nodes
                 ]
                 status = "failed"
-            span.set_attribute("mapa.run.status", status)
+            span.set_attribute("obsmap.run.status", status)
         elapsed = time.perf_counter() - started
         attrs = {"action": prep.action.id, "status": status}
         self.telemetry.runs.add(1, attrs)

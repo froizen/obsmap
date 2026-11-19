@@ -211,7 +211,7 @@ function renderHealthHeader() {
   }
   if (!h.datasource) {
     banner.hidden = false;
-    banner.textContent = "Nenhuma fonte de dados configurada (defina MAPA_PROMETHEUS_URL).";
+    banner.textContent = "Nenhuma fonte de dados configurada (defina OBSMAP_PROMETHEUS_URL).";
   } else if (h.stale || h.error) {
     banner.hidden = false;
     banner.textContent = h.error

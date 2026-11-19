@@ -34,7 +34,7 @@ pytest
 ### A2. Criar usuários
 
 Rode tudo **da raiz do projeto**: banco, auditoria e credenciais ficam em `./data`
-(`MAPA_DATA_DIR`). As senhas são pedidas no terminal e precisam ter no mínimo 12 caracteres.
+(`OBSMAP_DATA_DIR`). As senhas são pedidas no terminal e precisam ter no mínimo 12 caracteres.
 
 ```powershell
 obsmap create-user admin --role admin    --groups "*" --actions "*"
@@ -60,16 +60,16 @@ Ele responde às consultas do painel para os nós de `examples/inventory.yaml`.
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-$env:MAPA_PROMETHEUS_URL = "http://127.0.0.1:9099"
-$env:MAPA_HEALTH_INTERVAL = "3"
-$env:MAPA_METRICS_PORT = "9464"
-$env:MAPA_LOG_JSON = "false"      # logs em texto, mais fáceis de ler no terminal
+$env:OBSMAP_PROMETHEUS_URL = "http://127.0.0.1:9099"
+$env:OBSMAP_HEALTH_INTERVAL = "3"
+$env:OBSMAP_METRICS_PORT = "9464"
+$env:OBSMAP_LOG_JSON = "false"      # logs em texto, mais fáceis de ler no terminal
 obsmap serve
 ```
 
 ```bash
-MAPA_PROMETHEUS_URL=http://127.0.0.1:9099 MAPA_HEALTH_INTERVAL=3 MAPA_METRICS_PORT=9464 \
-MAPA_LOG_JSON=false obsmap serve
+OBSMAP_PROMETHEUS_URL=http://127.0.0.1:9099 OBSMAP_HEALTH_INTERVAL=3 OBSMAP_METRICS_PORT=9464 \
+OBSMAP_LOG_JSON=false obsmap serve
 ```
 
 Abra **http://localhost:8000**. HTTP só é aceito porque é localhost; de qualquer outro endereço
@@ -152,8 +152,8 @@ Copy-Item data\audit.log.bak data\audit.log -Force
 curl.exe http://127.0.0.1:9464/metrics
 ```
 
-Procure por `http_server_request_duration_seconds`, `mapa_health_nodes{status="down"}`,
-`mapa_health_data_age_seconds` e `mapa_auth_logins_total`. O que cada uma significa e os SLOs
+Procure por `http_server_request_duration_seconds`, `obsmap_health_nodes{status="down"}`,
+`obsmap_health_data_age_seconds` e `obsmap_auth_logins_total`. O que cada uma significa e os SLOs
 estão em [observabilidade.md](observabilidade.md).
 
 ---
@@ -182,7 +182,7 @@ docker compose start web-02     # volta a verde na coleta seguinte
 ```
 
 No Prometheus, as regras de SLO do painel já estão gravadas. Experimente as consultas
-`mapa:api_latency_good_ratio:rate5m`, `mapa_health_nodes` e `mapa:health_fresh:bool`.
+`obsmap:api_latency_good_ratio:rate5m`, `obsmap_health_nodes` e `obsmap:health_fresh:bool`.
 
 Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down -v` (apaga tudo).
 
@@ -195,19 +195,19 @@ Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down 
 
 1. **Inventário**: copie `examples/inventory.yaml` e liste seus nós. O valor de
    `labels.instance` precisa ser **exatamente** o label `instance` do alvo no seu Prometheus
-   (ex.: `srv-web-01:9100`). Se você usa outro label, defina `MAPA_PROMETHEUS_INSTANCE_LABEL`.
-2. **Prometheus**: `MAPA_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
-   use `MAPA_PROMETHEUS_TOKEN_FILE=/caminho/token` (só é enviado por https). Para uma CA interna,
-   use `MAPA_PROMETHEUS_CA_FILE`.
+   (ex.: `srv-web-01:9100`). Se você usa outro label, defina `OBSMAP_PROMETHEUS_INSTANCE_LABEL`.
+2. **Prometheus**: `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
+   use `OBSMAP_PROMETHEUS_TOKEN_FILE=/caminho/token` (só é enviado por https). Para uma CA interna,
+   use `OBSMAP_PROMETHEUS_CA_FILE`.
 3. **Credenciais** (para executar ações): copie `examples/credentials.example.yaml` para
    `data/credentials.yaml` e aponte para a chave SSH do usuário de serviço. No servidor alvo,
    esse usuário precisa de `sudo -n` só para os comandos do catálogo.
 4. **TLS**: atrás de um proxy (nginx, Caddy, Traefik), rode
    `obsmap serve --host 0.0.0.0 --behind-proxy --forwarded-allow-ips <IP do proxy>` e defina
-   `MAPA_PUBLIC_URL=https://mapa.suaempresa`. Sem proxy:
+   `OBSMAP_PUBLIC_URL=https://obsmap.suaempresa`. Sem proxy:
    `obsmap serve --host 0.0.0.0 --ssl-certfile cert.pem --ssl-keyfile key.pem`.
 5. **Valide antes de subir**: `obsmap check-config`.
-6. **Coleta das métricas do painel**: `MAPA_METRICS_PORT=9464` e um job no seu Prometheus
+6. **Coleta das métricas do painel**: `OBSMAP_METRICS_PORT=9464` e um job no seu Prometheus
    (veja `deploy/demo/prometheus/`).
 
 Primeira execução via SSH num host novo: a chave de host é **registrada** (TOFU). Se ela mudar
@@ -221,8 +221,8 @@ depois, o painel recusa a conexão **antes** de enviar a chave do cliente. Se a 
 | Sintoma | Causa provável |
 |---|---|
 | `{"detail":"HTTPS obrigatório"}` | Acesso por IP/nome que não é localhost sem TLS. Use https ou localhost. |
-| `erro de configuração: HTTPS é obrigatório fora de localhost` | `MAPA_PUBLIC_URL` com http e host que não é local. |
-| Todos os nós cinza com "sem fonte de dados configurada" | `MAPA_PROMETHEUS_URL` não definida no terminal do `serve`. |
+| `erro de configuração: HTTPS é obrigatório fora de localhost` | `OBSMAP_PUBLIC_URL` com http e host que não é local. |
+| Todos os nós cinza com "sem fonte de dados configurada" | `OBSMAP_PROMETHEUS_URL` não definida no terminal do `serve`. |
 | Um nó cinza com "sem dados de up" | `labels.instance` do inventário não bate com o label no Prometheus. |
 | `429 muitas tentativas` | Rate limit de login (5 por usuário / 20 por IP em 15 min). Espere a janela. |
 | Login funciona, mas tudo dá 401 | Cookie bloqueado: use `localhost` (não um IP da rede) no modo local. |

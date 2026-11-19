@@ -174,12 +174,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--behind-proxy",
         action="store_true",
-        default=os.environ.get("MAPA_BEHIND_PROXY", "").lower() in {"1", "true", "sim", "yes"},
+        default=os.environ.get("OBSMAP_BEHIND_PROXY", "").lower() in {"1", "true", "sim", "yes"},
         help="confia em X-Forwarded-* vindos de --forwarded-allow-ips (proxy TLS na frente)",
     )
     s.add_argument(
         "--forwarded-allow-ips",
-        default=os.environ.get("MAPA_FORWARDED_ALLOW_IPS", "127.0.0.1"),
+        default=os.environ.get("OBSMAP_FORWARDED_ALLOW_IPS", "127.0.0.1"),
         help="IPs do proxy reverso (separados por vírgula); nunca use * com a porta exposta",
     )
     s.set_defaults(func=cmd_serve)

@@ -6,7 +6,7 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 |---|---|---|---|
 | 1 | Só alvos do inventário | `Inventory.get` busca por nome exato; a API recebe só nomes; endereço nunca vai ao navegador | `test_catalogs`, `test_manager`, `test_web` |
 | 2 | RBAC | Papéis `reader < operator < admin` + permissões por grupo e por ação (`*` = todos). Executar exige papel operador e permissão no grupo **e** na ação | `test_security::test_permissoes`, `test_manager` |
-| 3 | HTTPS / cookies | `HTTPSOnlyMiddleware` recusa HTTP fora de loopback; `MAPA_PUBLIC_URL` http não-local impede o boot; `serve` recusa escutar na rede sem TLS. Cookie `Secure; HttpOnly; SameSite=Strict`. HSTS em HTTPS. WinRM sempre `https://` | `test_config`, `test_web`, `test_cli` |
+| 3 | HTTPS / cookies | `HTTPSOnlyMiddleware` recusa HTTP fora de loopback; `OBSMAP_PUBLIC_URL` http não-local impede o boot; `serve` recusa escutar na rede sem TLS. Cookie `Secure; HttpOnly; SameSite=Strict`. HSTS em HTTPS. WinRM sempre `https://` | `test_config`, `test_web`, `test_cli` |
 | 4 | Sessões no servidor + MFA | Token aleatório no cookie; banco guarda só o SHA-256. Expira por ociosidade e por tempo absoluto. Logout apaga a linha. Desativar usuário ou mudar papel derruba as sessões. TOTP obrigatório para operador/admin; token rotacionado após o MFA | `test_security`, `test_web` |
 | 5 | Rate limit persistente | Tabela `login_failures` (SQLite), por usuário e por IP, janela deslizante. Vale também para códigos TOTP | `test_security`, `test_web` |
 | 6 | Sem senha de servidor no navegador | Credenciais em `credentials.yaml` no servidor, que aponta para arquivos de chave e de senha. Suporta certificado SSH (curta duração). Senha WinRM é lida na hora e não aparece em `repr` nem em log | `test_catalogs` |
@@ -32,7 +32,7 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 ## Demo (docker compose)
 
 - Mesmo na demo, o painel só é acessado por HTTPS (Caddy com CA interna). Ele não publica
-  porta, e `MAPA_FORWARDED_ALLOW_IPS` aceita só o IP fixo do Caddy: outro container da rede não
+  porta, e `OBSMAP_FORWARDED_ALLOW_IPS` aceita só o IP fixo do Caddy: outro container da rede não
   consegue fingir que a requisição veio por https.
 - Portas publicadas só em `127.0.0.1`. Containers com `read_only`, `no-new-privileges` e
   `cap_drop: ALL` (o Caddy recebe de volta só `NET_BIND_SERVICE`).

@@ -11,9 +11,9 @@ EXAMPLES = Path(__file__).parent.parent / "examples"
 
 @pytest.fixture(autouse=True)
 def _env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MAPA_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("MAPA_INVENTORY", str(EXAMPLES / "inventory.yaml"))
-    monkeypatch.setenv("MAPA_ACTIONS", str(EXAMPLES / "actions.yaml"))
+    monkeypatch.setenv("OBSMAP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OBSMAP_INVENTORY", str(EXAMPLES / "inventory.yaml"))
+    monkeypatch.setenv("OBSMAP_ACTIONS", str(EXAMPLES / "actions.yaml"))
     monkeypatch.setattr(cli.getpass, "getpass", lambda _prompt="": "senha-bem-comprida-1")
 
 
@@ -46,5 +46,5 @@ def test_serve_recusa_rede_sem_tls() -> None:
 
 
 def test_url_publica_http_recusada(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MAPA_PUBLIC_URL", "http://painel.exemplo")
+    monkeypatch.setenv("OBSMAP_PUBLIC_URL", "http://painel.exemplo")
     assert cli.main(["check-config"]) == 1

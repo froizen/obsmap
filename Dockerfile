@@ -12,14 +12,14 @@ RUN pip install -r requirements.txt
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install --no-deps . \
-    && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin mapa \
-    && mkdir -p /data && chown mapa:mapa /data && chmod 700 /data
+    && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin obsmap \
+    && mkdir -p /data && chown obsmap:obsmap /data && chmod 700 /data
 
 USER 10001
 
-ENV MAPA_DATA_DIR=/data
+ENV OBSMAP_DATA_DIR=/data
 EXPOSE 8000
 
 # Escutar em 0.0.0.0 exige TLS: ou --ssl-certfile/--ssl-keyfile, ou um proxy TLS na frente
-# com MAPA_BEHIND_PROXY=true e MAPA_FORWARDED_ALLOW_IPS=<IP do proxy>. Sem isso, não sobe.
+# com OBSMAP_BEHIND_PROXY=true e OBSMAP_FORWARDED_ALLOW_IPS=<IP do proxy>. Sem isso, não sobe.
 CMD ["obsmap", "serve", "--host", "0.0.0.0", "--port", "8000"]

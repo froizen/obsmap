@@ -83,7 +83,7 @@ def _node(port: int) -> Node:
 
 
 def _cred(path: Path) -> SSHKeyCredential:
-    return SSHKeyCredential(type="ssh_key", username="mapa", key_file=path)
+    return SSHKeyCredential(type="ssh_key", username="obsmap", key_file=path)
 
 
 async def test_executa_e_registra_chave_tofu(

@@ -54,15 +54,15 @@ services:
     image: obsmap:dev
     restart: unless-stopped
     environment:
-      MAPA_PUBLIC_URL: https://localhost:8443
-      MAPA_PROMETHEUS_URL: http://prometheus:9090
-      MAPA_INVENTORY: /config/inventory.yaml
-      MAPA_ACTIONS: /config/actions.yaml
-      MAPA_HEALTH_INTERVAL: "5"
-      MAPA_METRICS_PORT: "9464"
-      MAPA_METRICS_ADDR: 0.0.0.0     # só na rede interna "infra"; porta não publicada
-      MAPA_BEHIND_PROXY: "true"
-      MAPA_FORWARDED_ALLOW_IPS: 172.30.0.10   # apenas o Caddy pode dizer "isto veio por https"
+      OBSMAP_PUBLIC_URL: https://localhost:8443
+      OBSMAP_PROMETHEUS_URL: http://prometheus:9090
+      OBSMAP_INVENTORY: /config/inventory.yaml
+      OBSMAP_ACTIONS: /config/actions.yaml
+      OBSMAP_HEALTH_INTERVAL: "5"
+      OBSMAP_METRICS_PORT: "9464"
+      OBSMAP_METRICS_ADDR: 0.0.0.0     # só na rede interna "infra"; porta não publicada
+      OBSMAP_BEHIND_PROXY: "true"
+      OBSMAP_FORWARDED_ALLOW_IPS: 172.30.0.10   # apenas o Caddy pode dizer "isto veio por https"
     volumes:
       - ./inventory.yaml:/config/inventory.yaml:ro
       - ../../examples/actions.yaml:/config/actions.yaml:ro

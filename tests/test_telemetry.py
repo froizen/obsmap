@@ -67,15 +67,15 @@ def test_metricas_http_usam_template_da_rota(state: AppState) -> None:
     assert "abc123" not in text and "def456" not in text  # sem cardinalidade por id
     assert 'http_route="unmatched"' in text
     assert "http_server_request_duration_seconds_bucket" in text
-    assert "mapa_auth_logins_total{" in text and 'result="success"' in text
+    assert "obsmap_auth_logins_total{" in text and 'result="success"' in text
 
 
 async def test_metricas_de_saude(state: AppState) -> None:
     await state.health.refresh()
     text = _metrics(state)
-    assert "mapa_health_data_age_seconds" in text
-    assert "mapa_health_nodes{" in text and 'status="down"' in text
-    assert "mapa_datasource_query_duration_seconds_count{" in text
+    assert "obsmap_health_data_age_seconds" in text
+    assert "obsmap_health_nodes{" in text and 'status="down"' in text
+    assert "obsmap_datasource_query_duration_seconds_count{" in text
 
 
 def test_api_health(state: AppState) -> None:

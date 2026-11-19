@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from obsmap.db import Database
 
-COOKIE_NAME = "mapa_session"
+COOKIE_NAME = "obsmap_session"
 
 
 def _hash(token: str) -> str:

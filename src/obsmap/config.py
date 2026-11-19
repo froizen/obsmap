@@ -1,4 +1,4 @@
-"""Configuração lida de variáveis de ambiente (prefixo MAPA_)."""
+"""Configuração lida de variáveis de ambiente (prefixo OBSMAP_)."""
 
 from __future__ import annotations
 
@@ -48,13 +48,13 @@ class PrometheusSettings:
             return
         parts = urlsplit(self.url)
         if parts.scheme not in {"http", "https"} or not parts.hostname:
-            raise ConfigError("MAPA_PROMETHEUS_URL precisa ser http(s)://host[:porta]")
+            raise ConfigError("OBSMAP_PROMETHEUS_URL precisa ser http(s)://host[:porta]")
         if parts.username or parts.password:
-            raise ConfigError("não coloque credenciais na URL; use MAPA_PROMETHEUS_TOKEN_FILE")
+            raise ConfigError("não coloque credenciais na URL; use OBSMAP_PROMETHEUS_TOKEN_FILE")
         if self.token_file and parts.scheme != "https":
             raise ConfigError("token do Prometheus só pode ser enviado por https")
         if not 0 < self.timeout_s <= 60:
-            raise ConfigError("MAPA_PROMETHEUS_TIMEOUT fora do intervalo (0, 60]")
+            raise ConfigError("OBSMAP_PROMETHEUS_TIMEOUT fora do intervalo (0, 60]")
 
 
 @dataclass(frozen=True)
@@ -94,7 +94,7 @@ class Settings:
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "mapa.db"
+        return self.data_dir / "obsmap.db"
 
     @property
     def audit_path(self) -> Path:
@@ -103,10 +103,10 @@ class Settings:
     def validate(self) -> None:
         parts = urlsplit(self.public_url)
         if parts.scheme not in {"http", "https"}:
-            raise ConfigError("MAPA_PUBLIC_URL precisa ser http(s)://...")
+            raise ConfigError("OBSMAP_PUBLIC_URL precisa ser http(s)://...")
         if parts.scheme == "http" and (parts.hostname or "") not in LOOPBACK_HOSTS:
             raise ConfigError(
-                "HTTPS é obrigatório fora de localhost: use https:// em MAPA_PUBLIC_URL "
+                "HTTPS é obrigatório fora de localhost: use https:// em OBSMAP_PUBLIC_URL "
                 "(termine TLS num proxy reverso ou no uvicorn)."
             )
         lim = self.limits
@@ -124,9 +124,9 @@ class Settings:
             raise ConfigError("limites de execução inválidos")
         self.prometheus.validate()
         if not 2 <= self.health_interval_s <= 300:
-            raise ConfigError("MAPA_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
+            raise ConfigError("OBSMAP_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
         if not 0 <= self.observability.metrics_port <= 65535:
-            raise ConfigError("MAPA_METRICS_PORT inválida")
+            raise ConfigError("OBSMAP_METRICS_PORT inválida")
 
 
 def _float(name: str, default: float) -> float:
@@ -156,45 +156,45 @@ def _opt_path(name: str) -> Path | None:
 
 
 def load_settings() -> Settings:
-    data_dir = Path(os.environ.get("MAPA_DATA_DIR", "data"))
+    data_dir = Path(os.environ.get("OBSMAP_DATA_DIR", "data"))
     limits = Limits(
-        max_targets_per_run=_int("MAPA_MAX_TARGETS", Limits.max_targets_per_run),
-        global_concurrency=_int("MAPA_GLOBAL_CONCURRENCY", Limits.global_concurrency),
-        per_user_concurrency=_int("MAPA_USER_CONCURRENCY", Limits.per_user_concurrency),
-        max_output_bytes=_int("MAPA_MAX_OUTPUT_BYTES", Limits.max_output_bytes),
-        default_timeout_s=_int("MAPA_DEFAULT_TIMEOUT", Limits.default_timeout_s),
-        max_timeout_s=_int("MAPA_MAX_TIMEOUT", Limits.max_timeout_s),
+        max_targets_per_run=_int("OBSMAP_MAX_TARGETS", Limits.max_targets_per_run),
+        global_concurrency=_int("OBSMAP_GLOBAL_CONCURRENCY", Limits.global_concurrency),
+        per_user_concurrency=_int("OBSMAP_USER_CONCURRENCY", Limits.per_user_concurrency),
+        max_output_bytes=_int("OBSMAP_MAX_OUTPUT_BYTES", Limits.max_output_bytes),
+        default_timeout_s=_int("OBSMAP_DEFAULT_TIMEOUT", Limits.default_timeout_s),
+        max_timeout_s=_int("OBSMAP_MAX_TIMEOUT", Limits.max_timeout_s),
     )
     settings = Settings(
         data_dir=data_dir,
-        inventory_path=Path(os.environ.get("MAPA_INVENTORY", "examples/inventory.yaml")),
-        actions_path=Path(os.environ.get("MAPA_ACTIONS", "examples/actions.yaml")),
+        inventory_path=Path(os.environ.get("OBSMAP_INVENTORY", "examples/inventory.yaml")),
+        actions_path=Path(os.environ.get("OBSMAP_ACTIONS", "examples/actions.yaml")),
         credentials_path=Path(
-            os.environ.get("MAPA_CREDENTIALS", str(data_dir / "credentials.yaml"))
+            os.environ.get("OBSMAP_CREDENTIALS", str(data_dir / "credentials.yaml"))
         ),
-        public_url=os.environ.get("MAPA_PUBLIC_URL", "http://localhost:8000"),
-        session_idle_minutes=_int("MAPA_SESSION_IDLE_MINUTES", 30),
-        session_absolute_hours=_int("MAPA_SESSION_ABSOLUTE_HOURS", 12),
+        public_url=os.environ.get("OBSMAP_PUBLIC_URL", "http://localhost:8000"),
+        session_idle_minutes=_int("OBSMAP_SESSION_IDLE_MINUTES", 30),
+        session_absolute_hours=_int("OBSMAP_SESSION_ABSOLUTE_HOURS", 12),
         limits=limits,
         prometheus=PrometheusSettings(
-            url=os.environ.get("MAPA_PROMETHEUS_URL", "").rstrip("/"),
-            token_file=_opt_path("MAPA_PROMETHEUS_TOKEN_FILE"),
-            ca_file=_opt_path("MAPA_PROMETHEUS_CA_FILE"),
-            verify_tls=_bool("MAPA_PROMETHEUS_VERIFY_TLS", True),
-            timeout_s=_float("MAPA_PROMETHEUS_TIMEOUT", 5.0),
-            instance_label=os.environ.get("MAPA_PROMETHEUS_INSTANCE_LABEL", "instance"),
+            url=os.environ.get("OBSMAP_PROMETHEUS_URL", "").rstrip("/"),
+            token_file=_opt_path("OBSMAP_PROMETHEUS_TOKEN_FILE"),
+            ca_file=_opt_path("OBSMAP_PROMETHEUS_CA_FILE"),
+            verify_tls=_bool("OBSMAP_PROMETHEUS_VERIFY_TLS", True),
+            timeout_s=_float("OBSMAP_PROMETHEUS_TIMEOUT", 5.0),
+            instance_label=os.environ.get("OBSMAP_PROMETHEUS_INSTANCE_LABEL", "instance"),
         ),
         thresholds=Thresholds(
-            cpu=_float("MAPA_WARN_CPU", 90.0),
-            memory=_float("MAPA_WARN_MEMORY", 90.0),
-            disk=_float("MAPA_WARN_DISK", 90.0),
+            cpu=_float("OBSMAP_WARN_CPU", 90.0),
+            memory=_float("OBSMAP_WARN_MEMORY", 90.0),
+            disk=_float("OBSMAP_WARN_DISK", 90.0),
         ),
-        health_interval_s=_int("MAPA_HEALTH_INTERVAL", 10),
+        health_interval_s=_int("OBSMAP_HEALTH_INTERVAL", 10),
         observability=ObservabilitySettings(
-            metrics_port=_int("MAPA_METRICS_PORT", 0),
-            metrics_addr=os.environ.get("MAPA_METRICS_ADDR", "127.0.0.1"),
-            log_json=_bool("MAPA_LOG_JSON", True),
-            log_level=os.environ.get("MAPA_LOG_LEVEL", "INFO").upper(),
+            metrics_port=_int("OBSMAP_METRICS_PORT", 0),
+            metrics_addr=os.environ.get("OBSMAP_METRICS_ADDR", "127.0.0.1"),
+            log_json=_bool("OBSMAP_LOG_JSON", True),
+            log_level=os.environ.get("OBSMAP_LOG_LEVEL", "INFO").upper(),
         ),
     )
     settings.validate()

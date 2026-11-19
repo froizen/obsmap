@@ -38,7 +38,7 @@ python -m venv .venv && source .venv/Scripts/activate  # Linux/macOS: .venv/bin/
 pip install -r requirements-dev.txt && pip install --no-deps -e .
 obsmap create-user admin --role admin --groups '*' --actions '*'
 python tools/fake_prometheus.py &                     # Prometheus falso para desenvolvimento
-MAPA_PROMETHEUS_URL=http://127.0.0.1:9099 obsmap serve   # http://localhost:8000
+OBSMAP_PROMETHEUS_URL=http://127.0.0.1:9099 obsmap serve   # http://localhost:8000
 ```
 
 Demo completa: `cd deploy/demo && docker compose up -d --build` e depois **https://localhost:8443**.
@@ -58,23 +58,23 @@ Demo completa: `cd deploy/demo && docker compose up -d --build` e depois **https
 
 | Variável | Padrão | Para quê |
 |---|---|---|
-| `MAPA_DATA_DIR` | `data` | banco, auditoria, credenciais |
-| `MAPA_INVENTORY` / `MAPA_ACTIONS` | `examples/*.yaml` | inventário e catálogo |
-| `MAPA_CREDENTIALS` | `$MAPA_DATA_DIR/credentials.yaml` | onde estão as chaves |
-| `MAPA_PUBLIC_URL` | `http://localhost:8000` | fora de localhost precisa ser `https://` |
-| `MAPA_BEHIND_PROXY` / `MAPA_FORWARDED_ALLOW_IPS` | `false` / `127.0.0.1` | proxy TLS na frente |
-| `MAPA_PROMETHEUS_URL` | vazio (sem saúde) | ex.: `http://prometheus:9090` |
-| `MAPA_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` / `_VERIFY_TLS` | - / - / `true` | autenticação e TLS do Prometheus |
-| `MAPA_PROMETHEUS_INSTANCE_LABEL` | `instance` | label que liga o alvo ao nó |
-| `MAPA_PROMETHEUS_TIMEOUT` | `5` | segundos por consulta |
-| `MAPA_HEALTH_INTERVAL` | `10` | segundos entre atualizações de saúde |
-| `MAPA_WARN_CPU` / `_MEMORY` / `_DISK` | `90` | % para o nó ficar amarelo |
-| `MAPA_METRICS_PORT` / `MAPA_METRICS_ADDR` | `0` (desligado) / `127.0.0.1` | `/metrics` do próprio painel |
-| `MAPA_LOG_JSON` / `MAPA_LOG_LEVEL` | `true` / `INFO` | logs |
+| `OBSMAP_DATA_DIR` | `data` | banco, auditoria, credenciais |
+| `OBSMAP_INVENTORY` / `OBSMAP_ACTIONS` | `examples/*.yaml` | inventário e catálogo |
+| `OBSMAP_CREDENTIALS` | `$OBSMAP_DATA_DIR/credentials.yaml` | onde estão as chaves |
+| `OBSMAP_PUBLIC_URL` | `http://localhost:8000` | fora de localhost precisa ser `https://` |
+| `OBSMAP_BEHIND_PROXY` / `OBSMAP_FORWARDED_ALLOW_IPS` | `false` / `127.0.0.1` | proxy TLS na frente |
+| `OBSMAP_PROMETHEUS_URL` | vazio (sem saúde) | ex.: `http://prometheus:9090` |
+| `OBSMAP_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` / `_VERIFY_TLS` | - / - / `true` | autenticação e TLS do Prometheus |
+| `OBSMAP_PROMETHEUS_INSTANCE_LABEL` | `instance` | label que liga o alvo ao nó |
+| `OBSMAP_PROMETHEUS_TIMEOUT` | `5` | segundos por consulta |
+| `OBSMAP_HEALTH_INTERVAL` | `10` | segundos entre atualizações de saúde |
+| `OBSMAP_WARN_CPU` / `_MEMORY` / `_DISK` | `90` | % para o nó ficar amarelo |
+| `OBSMAP_METRICS_PORT` / `OBSMAP_METRICS_ADDR` | `0` (desligado) / `127.0.0.1` | `/metrics` do próprio painel |
+| `OBSMAP_LOG_JSON` / `OBSMAP_LOG_LEVEL` | `true` / `INFO` | logs |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | vazio | liga a exportação de traces |
-| `MAPA_MAX_TARGETS`, `MAPA_GLOBAL_CONCURRENCY`, `MAPA_USER_CONCURRENCY` | 10, 8, 2 | limites de execução |
-| `MAPA_MAX_OUTPUT_BYTES`, `MAPA_DEFAULT_TIMEOUT`, `MAPA_MAX_TIMEOUT` | 65536, 60, 600 | limites de execução |
-| `MAPA_SESSION_IDLE_MINUTES`, `MAPA_SESSION_ABSOLUTE_HOURS` | 30, 12 | sessões |
+| `OBSMAP_MAX_TARGETS`, `OBSMAP_GLOBAL_CONCURRENCY`, `OBSMAP_USER_CONCURRENCY` | 10, 8, 2 | limites de execução |
+| `OBSMAP_MAX_OUTPUT_BYTES`, `OBSMAP_DEFAULT_TIMEOUT`, `OBSMAP_MAX_TIMEOUT` | 65536, 60, 600 | limites de execução |
+| `OBSMAP_SESSION_IDLE_MINUTES`, `OBSMAP_SESSION_ABSOLUTE_HOURS` | 30, 12 | sessões |
 
 ## Desenvolvimento
 

@@ -1,7 +1,7 @@
 """Instrumentação do próprio painel com OpenTelemetry.
 
 - Métricas: SDK do OpenTelemetry exportando no formato Prometheus (porta separada,
-  `MAPA_METRICS_PORT`), para a mesma stack que observa a infraestrutura observar o painel.
+  `OBSMAP_METRICS_PORT`), para a mesma stack que observa a infraestrutura observar o painel.
 - Traces: spans por requisição HTTP, consulta à fonte de dados e execução. Exportados por
   OTLP/HTTP se `OTEL_EXPORTER_OTLP_ENDPOINT` (ou `..._TRACES_ENDPOINT`) estiver definido.
 - Logs: JSON estruturado no stdout, com `trace_id`/`span_id` para correlacionar com os traces.
@@ -68,33 +68,33 @@ class Telemetry:
             explicit_bucket_boundaries_advisory=LATENCY_BUCKETS,
         )
         self.datasource_duration = meter.create_histogram(
-            "mapa.datasource.query.duration",
+            "obsmap.datasource.query.duration",
             unit="s",
             description="Duração de cada atualização de saúde na fonte de dados",
             explicit_bucket_boundaries_advisory=LATENCY_BUCKETS,
         )
         self.runs = meter.create_counter(
-            "mapa.runs", unit="{run}", description="Execuções finalizadas, por ação e status"
+            "obsmap.runs", unit="{run}", description="Execuções finalizadas, por ação e status"
         )
         self.run_duration = meter.create_histogram(
-            "mapa.run.duration",
+            "obsmap.run.duration",
             unit="s",
             description="Duração das execuções (do início ao fim)",
             explicit_bucket_boundaries_advisory=RUN_BUCKETS,
         )
         self.logins = meter.create_counter(
-            "mapa.auth.logins", unit="{attempt}", description="Tentativas de login por resultado"
+            "obsmap.auth.logins", unit="{attempt}", description="Tentativas de login por resultado"
         )
         self._health_age: float | None = None
         self._node_status: dict[str, int] = {}
         meter.create_observable_gauge(
-            "mapa.health.data.age",
+            "obsmap.health.data.age",
             callbacks=[self._observe_age],
             unit="s",
             description="Idade do último dado de saúde obtido com sucesso",
         )
         meter.create_observable_gauge(
-            "mapa.health.nodes",
+            "obsmap.health.nodes",
             callbacks=[self._observe_nodes],
             unit="{node}",
             description="Quantidade de nós por status no mapa",

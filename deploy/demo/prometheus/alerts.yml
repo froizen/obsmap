@@ -39,7 +39,7 @@ groups:
 
   - name: obsmap
     rules:
-      - alert: MapaPainelFora
+      - alert: ObsmapPainelFora
         expr: up{job="obsmap"} == 0
         for: 30s
         labels:
@@ -47,8 +47,8 @@ groups:
         annotations:
           summary: "O painel obsmap não está respondendo às coletas"
 
-      - alert: MapaDadosDeSaudeAtrasados
-        expr: mapa_health_data_age_seconds > 30
+      - alert: ObsmapDadosDeSaudeAtrasados
+        expr: obsmap_health_data_age_seconds > 30
         for: 1m
         labels:
           severity: warning
@@ -56,11 +56,11 @@ groups:
           summary: "Mapa com dados de saúde atrasados ({{ $value | printf \"%.0f\" }}s)"
 
       # Burn rate rápido do SLO de disponibilidade (99,5%): 14,4x o orçamento em 1h e 5m.
-      - alert: MapaSLODisponibilidadeQueimandoRapido
+      - alert: ObsmapSLODisponibilidadeQueimandoRapido
         expr: >-
-          mapa:http_error_ratio:rate1h > (14.4 * 0.005)
+          obsmap:http_error_ratio:rate1h > (14.4 * 0.005)
           and
-          mapa:http_error_ratio:rate5m > (14.4 * 0.005)
+          obsmap:http_error_ratio:rate5m > (14.4 * 0.005)
         for: 2m
         labels:
           severity: critical
