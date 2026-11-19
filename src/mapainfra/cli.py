@@ -1,0 +1,195 @@
+"""Linha de comando: administração local e verificação de auditoria."""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import sys
+from collections.abc import Sequence
+
+from mapainfra.actions import load_catalog
+from mapainfra.audit import AuditLog, verify
+from mapainfra.config import LOOPBACK_HOSTS, ConfigError, load_settings
+from mapainfra.credentials import load_credentials
+from mapainfra.db import Database
+from mapainfra.inventory import load_inventory
+from mapainfra.security.passwords import WeakPasswordError
+from mapainfra.security.sessions import SessionStore
+from mapainfra.security.users import Role, UserError, UserStore
+
+
+def _csv(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def _read_password() -> str:
+    pw = getpass.getpass("Senha: ")
+    if pw != getpass.getpass("Repita a senha: "):
+        raise SystemExit("as senhas não conferem")
+    return pw
+
+
+def cmd_create_user(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    db = Database(settings.db_path)
+    try:
+        user = UserStore(db).create(
+            args.username, _read_password(), Role(args.role), _csv(args.groups), _csv(args.actions)
+        )
+    except (UserError, WeakPasswordError) as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 1
+    AuditLog(settings.audit_path, db).append(
+        "admin.user_created", "cli", {"user": user.username, "role": user.role.value}
+    )
+    print(f"usuário {user.username} ({user.role.value}) criado")
+    if user.role.requires_mfa:
+        print("MFA TOTP será exigido no primeiro login.")
+    return 0
+
+
+def cmd_reset_totp(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    db = Database(settings.db_path)
+    users = UserStore(db)
+    user = users.get_by_username(args.username)
+    if user is None:
+        print("usuário não encontrado", file=sys.stderr)
+        return 1
+    users.reset_totp(user.id)
+    SessionStore(db, 0, 0).revoke_all(user.id)
+    AuditLog(settings.audit_path, db).append("admin.totp_reset", "cli", {"user": user.username})
+    print(f"TOTP de {user.username} resetado; sessões revogadas")
+    return 0
+
+
+def cmd_list_users(_args: argparse.Namespace) -> int:
+    db = Database(load_settings().db_path)
+    for u in UserStore(db).list():
+        flags = []
+        if u.disabled:
+            flags.append("desativado")
+        if u.totp_enabled:
+            flags.append("mfa")
+        print(
+            f"{u.username:20} {u.role.value:9} grupos={','.join(sorted(u.groups)) or '-'} "
+            f"ações={','.join(sorted(u.actions)) or '-'} {' '.join(flags)}"
+        )
+    return 0
+
+
+def cmd_verify_audit(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    path = args.file or settings.audit_path
+    db = None if args.no_db else Database(settings.db_path)
+    result = verify(path, db)
+    if result.ok:
+        print(f"OK: {result.message}")
+        return 0
+    where = f" (linha {result.bad_line})" if result.bad_line else ""
+    print(f"FALHA{where}: {result.message}", file=sys.stderr)
+    return 2
+
+
+def cmd_check_config(_args: argparse.Namespace) -> int:
+    settings = load_settings()
+    inv = load_inventory(settings.inventory_path)
+    cat = load_catalog(settings.actions_path)
+    creds = load_credentials(settings.credentials_path)
+    missing = sorted({n.credential for n in inv.nodes} - set(creds.credentials))
+    print(f"inventário: {len(inv.nodes)} nós em {len(inv.groups)} grupos")
+    print(f"ações: {len(cat.actions)}")
+    print(f"credenciais: {len(creds.credentials)}")
+    if missing:
+        print(f"aviso: credenciais referenciadas e não configuradas: {', '.join(missing)}")
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    settings = load_settings()
+    tls = bool(args.ssl_certfile and args.ssl_keyfile)
+    if args.host not in LOOPBACK_HOSTS and not tls and not args.behind_proxy:
+        print(
+            "erro: escutar fora de localhost exige TLS (--ssl-certfile/--ssl-keyfile) "
+            "ou --behind-proxy com um proxy TLS na frente",
+            file=sys.stderr,
+        )
+        return 1
+    _ = settings  # já validado (HTTPS obrigatório fora de localhost)
+    uvicorn.run(
+        "mapainfra.web.app:create_app",
+        factory=True,
+        host=args.host,
+        port=args.port,
+        ssl_certfile=args.ssl_certfile,
+        ssl_keyfile=args.ssl_keyfile,
+        proxy_headers=args.behind_proxy,
+        forwarded_allow_ips=args.forwarded_allow_ips if args.behind_proxy else None,
+        server_header=False,
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="mapainfra")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("create-user", help="cria usuário (senha pedida no terminal)")
+    c.add_argument("username")
+    c.add_argument("--role", choices=[r.value for r in Role], required=True)
+    c.add_argument(
+        "--groups", default="", help="grupos permitidos, separados por vírgula; * = todos"
+    )
+    c.add_argument(
+        "--actions", default="", help="ações permitidas, separadas por vírgula; * = todas"
+    )
+    c.set_defaults(func=cmd_create_user)
+
+    r = sub.add_parser(
+        "reset-totp", help="remove o TOTP de um usuário (recadastro no próximo login)"
+    )
+    r.add_argument("username")
+    r.set_defaults(func=cmd_reset_totp)
+
+    sub.add_parser("list-users").set_defaults(func=cmd_list_users)
+
+    v = sub.add_parser("verify-audit", help="confere a cadeia de hash da auditoria")
+    v.add_argument("--file", type=_path, default=None)
+    v.add_argument("--no-db", action="store_true", help="não comparar com o último elo do banco")
+    v.set_defaults(func=cmd_verify_audit)
+
+    sub.add_parser("check-config", help="valida inventário, ações e credenciais").set_defaults(
+        func=cmd_check_config
+    )
+
+    s = sub.add_parser("serve", help="sobe o painel")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--ssl-certfile")
+    s.add_argument("--ssl-keyfile")
+    s.add_argument("--behind-proxy", action="store_true")
+    s.add_argument("--forwarded-allow-ips", default="127.0.0.1")
+    s.set_defaults(func=cmd_serve)
+    return p
+
+
+def _path(value: str) -> object:
+    from pathlib import Path
+
+    return Path(value)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        code: int = args.func(args)
+    except ConfigError as exc:
+        print(f"erro de configuração: {exc}", file=sys.stderr)
+        return 1
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

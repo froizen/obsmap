@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from mapainfra import cli
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+
+
+@pytest.fixture(autouse=True)
+def _env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAPA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MAPA_INVENTORY", str(EXAMPLES / "inventory.yaml"))
+    monkeypatch.setenv("MAPA_ACTIONS", str(EXAMPLES / "actions.yaml"))
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _prompt="": "senha-bem-comprida-1")
+
+
+def test_criar_usuario_e_verificar_auditoria(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        cli.main(["create-user", "ana", "--role", "operator", "--groups", "web", "--actions", "*"])
+        == 0
+    )
+    assert "MFA" in capsys.readouterr().out
+    assert cli.main(["create-user", "ana", "--role", "reader"]) == 1
+    assert cli.main(["list-users"]) == 0
+    assert "ana" in capsys.readouterr().out
+    assert cli.main(["verify-audit"]) == 0
+
+    audit = tmp_path / "audit.log"
+    audit.write_text(audit.read_text().replace("operator", "admin"))
+    assert cli.main(["verify-audit"]) == 2
+
+
+def test_check_config(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["check-config"]) == 0
+    out = capsys.readouterr().out
+    assert "4 nós" in out and "não configuradas" in out
+
+
+def test_serve_recusa_rede_sem_tls() -> None:
+    assert cli.main(["serve", "--host", "0.0.0.0"]) == 1
+
+
+def test_url_publica_http_recusada(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAPA_PUBLIC_URL", "http://painel.exemplo")
+    assert cli.main(["check-config"]) == 1

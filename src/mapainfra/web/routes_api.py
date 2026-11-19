@@ -1,0 +1,228 @@
+"""API do painel: inventário, ações, execuções, auditoria e administração."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from mapainfra.executor.manager import ExecError
+from mapainfra.security.passwords import WeakPasswordError
+from mapainfra.security.users import Role, User, UserError
+from mapainfra.web.deps import Admin, Operator, Reader, StateDep
+
+router = APIRouter(prefix="/api", tags=["api"])
+
+Name = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+
+
+def _http(exc: ExecError) -> HTTPException:
+    return HTTPException(exc.status, exc.message)
+
+
+# --- inventário e ações ---------------------------------------------------------
+
+
+@router.get("/inventory")
+def inventory(state: StateDep, auth: Reader) -> dict[str, Any]:
+    user = auth.user
+    groups = {
+        name: g.model_dump()
+        for name, g in state.inventory.groups.items()
+        if user.can_view_group(name)
+    }
+    nodes = [n.public_view() for n in state.inventory.nodes if n.group in groups]
+    return {"groups": groups, "nodes": nodes}
+
+
+@router.get("/actions")
+def actions(state: StateDep, auth: Reader) -> list[dict[str, Any]]:
+    """Só as ações que o usuário pode executar em algum grupo."""
+    user = auth.user
+    if user.role.level < Role.OPERATOR.level:
+        return []
+    return [a.public_view() for a in state.catalog.actions if user.has_action(a.id)]
+
+
+# --- execuções --------------------------------------------------------------------
+
+
+class RunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Name
+    targets: Annotated[list[Name], Field(min_length=1, max_length=100)]
+    params: dict[Name, str | int] = Field(default_factory=dict)
+
+
+@router.post("/runs", status_code=201)
+async def create_run(body: RunBody, state: StateDep, auth: Operator) -> dict[str, Any]:
+    try:
+        return state.manager.submit(auth.user, body.action, body.targets, dict(body.params))
+    except ExecError as exc:
+        raise _http(exc) from None
+
+
+@router.get("/runs")
+def list_runs(
+    state: StateDep,
+    auth: Reader,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before: float | None = None,
+) -> list[dict[str, Any]]:
+    return state.manager.list(auth.user, limit=limit, before=before)
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: Name, state: StateDep, auth: Reader) -> dict[str, Any]:
+    try:
+        return state.manager.get(auth.user, run_id)
+    except ExecError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/runs/{run_id}/{verb}")
+async def run_verb(run_id: Name, verb: str, state: StateDep, auth: Operator) -> dict[str, Any]:
+    handlers = {
+        "approve": state.manager.approve,
+        "reject": state.manager.reject,
+        "cancel": state.manager.cancel,
+    }
+    handler = handlers.get(verb)
+    if handler is None:
+        raise HTTPException(404, "operação desconhecida")
+    try:
+        return handler(auth.user, run_id)
+    except ExecError as exc:
+        raise _http(exc) from None
+
+
+# --- auditoria (admin) --------------------------------------------------------------
+
+
+@router.get("/audit")
+def audit(
+    state: StateDep,
+    auth: Admin,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    before: Annotated[int | None, Query(ge=0)] = None,
+) -> dict[str, Any]:
+    page = state.audit.page(before=before, limit=limit)
+    return {"records": page.records, "next": page.next_cursor}
+
+
+# --- administração ------------------------------------------------------------------
+
+
+def _user_view(u: User) -> dict[str, Any]:
+    return {
+        "id": u.id,
+        "username": u.username,
+        "role": u.role.value,
+        "totp_enabled": u.totp_enabled,
+        "disabled": u.disabled,
+        "groups": sorted(u.groups),
+        "actions": sorted(u.actions),
+    }
+
+
+class NewUser(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: Name
+    password: Annotated[str, StringConstraints(max_length=1024)]
+    role: Role
+    groups: list[Name] = Field(default_factory=list)
+    actions: list[Name] = Field(default_factory=list)
+
+
+class UserPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Role | None = None
+    disabled: bool | None = None
+    groups: list[Name] | None = None
+    actions: list[Name] | None = None
+
+
+def _target_user(state: StateDep, user_id: int) -> User:
+    user = state.users.get(user_id)
+    if user is None:
+        raise HTTPException(404, "usuário não encontrado")
+    return user
+
+
+@router.get("/admin/users")
+def admin_users(state: StateDep, auth: Admin) -> list[dict[str, Any]]:
+    return [_user_view(u) for u in state.users.list()]
+
+
+@router.post("/admin/users", status_code=201)
+def admin_create_user(body: NewUser, state: StateDep, auth: Admin) -> dict[str, Any]:
+    try:
+        user = state.users.create(
+            body.username, body.password, body.role, body.groups, body.actions
+        )
+    except (UserError, WeakPasswordError) as exc:
+        raise HTTPException(400, str(exc)) from None
+    state.audit.append("admin.user_created", auth.user.username, {"user": _user_view(user)})
+    return _user_view(user)
+
+
+@router.patch("/admin/users/{user_id}")
+def admin_update_user(
+    user_id: int, body: UserPatch, state: StateDep, auth: Admin
+) -> dict[str, Any]:
+    user = _target_user(state, user_id)
+    if user.id == auth.user.id and (body.disabled or (body.role and body.role is not Role.ADMIN)):
+        raise HTTPException(400, "não é possível rebaixar ou desativar a si mesmo")
+    if body.role is not None:
+        state.users.set_role(user.id, body.role)
+    if body.disabled is not None:
+        state.users.set_disabled(user.id, body.disabled)
+    if body.groups is not None or body.actions is not None:
+        state.users.set_grants(
+            user.id,
+            body.groups if body.groups is not None else sorted(user.groups),
+            body.actions if body.actions is not None else sorted(user.actions),
+        )
+    # Mudança de papel ou desativação derruba as sessões ativas desse usuário.
+    if body.role is not None or body.disabled:
+        state.sessions.revoke_all(user.id)
+    updated = _target_user(state, user.id)
+    state.audit.append(
+        "admin.user_updated",
+        auth.user.username,
+        {"user": user.username, "changes": body.model_dump(exclude_none=True, mode="json")},
+    )
+    return _user_view(updated)
+
+
+@router.post("/admin/users/{user_id}/reset-totp")
+def admin_reset_totp(user_id: int, state: StateDep, auth: Admin) -> dict[str, Any]:
+    user = _target_user(state, user_id)
+    state.users.reset_totp(user.id)
+    state.sessions.revoke_all(user.id)
+    state.audit.append("admin.totp_reset", auth.user.username, {"user": user.username})
+    return _user_view(_target_user(state, user.id))
+
+
+@router.post("/admin/users/{user_id}/revoke-sessions")
+def admin_revoke_sessions(user_id: int, state: StateDep, auth: Admin) -> dict[str, int]:
+    user = _target_user(state, user_id)
+    n = state.sessions.revoke_all(user.id)
+    state.audit.append(
+        "admin.sessions_revoked", auth.user.username, {"user": user.username, "n": n}
+    )
+    return {"revoked": n}
+
+
+@router.get("/admin/host-keys")
+def admin_host_keys(state: StateDep, auth: Admin) -> list[dict[str, Any]]:
+    return state.host_keys.list()
+
+
+@router.delete("/admin/host-keys/{node}")
+def admin_forget_host_key(node: Name, state: StateDep, auth: Admin) -> dict[str, bool]:
+    if not state.host_keys.forget(node):
+        raise HTTPException(404, "nenhuma chave registrada para esse nó")
+    state.audit.append("admin.host_key_forgotten", auth.user.username, {"node": node})
+    return {"ok": True}
