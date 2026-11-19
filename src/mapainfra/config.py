@@ -35,6 +35,46 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class PrometheusSettings:
+    url: str = ""  # vazio = sem fonte de dados (mapa fica cinza)
+    token_file: Path | None = None  # bearer token (exige https)
+    ca_file: Path | None = None
+    verify_tls: bool = True
+    timeout_s: float = 5.0
+    instance_label: str = "instance"
+
+    def validate(self) -> None:
+        if not self.url:
+            return
+        parts = urlsplit(self.url)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ConfigError("MAPA_PROMETHEUS_URL precisa ser http(s)://host[:porta]")
+        if parts.username or parts.password:
+            raise ConfigError("não coloque credenciais na URL; use MAPA_PROMETHEUS_TOKEN_FILE")
+        if self.token_file and parts.scheme != "https":
+            raise ConfigError("token do Prometheus só pode ser enviado por https")
+        if not 0 < self.timeout_s <= 60:
+            raise ConfigError("MAPA_PROMETHEUS_TIMEOUT fora do intervalo (0, 60]")
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    """Percentual a partir do qual o nó fica amarelo (warning) no mapa."""
+
+    cpu: float = 90.0
+    memory: float = 90.0
+    disk: float = 90.0
+
+
+@dataclass(frozen=True)
+class ObservabilitySettings:
+    metrics_port: int = 0  # 0 = desligado; porta separada só para /metrics
+    metrics_addr: str = "127.0.0.1"
+    log_json: bool = True
+    log_level: str = "INFO"
+
+
+@dataclass(frozen=True)
 class Settings:
     data_dir: Path
     inventory_path: Path
@@ -47,6 +87,10 @@ class Settings:
     login_max_failures_per_user: int = 5
     login_max_failures_per_ip: int = 20
     limits: Limits = field(default_factory=Limits)
+    prometheus: PrometheusSettings = field(default_factory=PrometheusSettings)
+    thresholds: Thresholds = field(default_factory=Thresholds)
+    health_interval_s: int = 10
+    observability: ObservabilitySettings = field(default_factory=ObservabilitySettings)
 
     @property
     def db_path(self) -> Path:
@@ -78,6 +122,37 @@ class Settings:
             or lim.default_timeout_s > lim.max_timeout_s
         ):
             raise ConfigError("limites de execução inválidos")
+        self.prometheus.validate()
+        if not 2 <= self.health_interval_s <= 300:
+            raise ConfigError("MAPA_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
+        if not 0 <= self.observability.metrics_port <= 65535:
+            raise ConfigError("MAPA_METRICS_PORT inválida")
+
+
+def _float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} precisa ser número") from exc
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    if raw.lower() in {"1", "true", "sim", "yes", "on"}:
+        return True
+    if raw.lower() in {"0", "false", "nao", "não", "no", "off"}:
+        return False
+    raise ConfigError(f"{name} precisa ser true/false")
+
+
+def _opt_path(name: str) -> Path | None:
+    raw = os.environ.get(name)
+    return Path(raw) if raw else None
 
 
 def load_settings() -> Settings:
@@ -101,6 +176,26 @@ def load_settings() -> Settings:
         session_idle_minutes=_int("MAPA_SESSION_IDLE_MINUTES", 30),
         session_absolute_hours=_int("MAPA_SESSION_ABSOLUTE_HOURS", 12),
         limits=limits,
+        prometheus=PrometheusSettings(
+            url=os.environ.get("MAPA_PROMETHEUS_URL", "").rstrip("/"),
+            token_file=_opt_path("MAPA_PROMETHEUS_TOKEN_FILE"),
+            ca_file=_opt_path("MAPA_PROMETHEUS_CA_FILE"),
+            verify_tls=_bool("MAPA_PROMETHEUS_VERIFY_TLS", True),
+            timeout_s=_float("MAPA_PROMETHEUS_TIMEOUT", 5.0),
+            instance_label=os.environ.get("MAPA_PROMETHEUS_INSTANCE_LABEL", "instance"),
+        ),
+        thresholds=Thresholds(
+            cpu=_float("MAPA_WARN_CPU", 90.0),
+            memory=_float("MAPA_WARN_MEMORY", 90.0),
+            disk=_float("MAPA_WARN_DISK", 90.0),
+        ),
+        health_interval_s=_int("MAPA_HEALTH_INTERVAL", 10),
+        observability=ObservabilitySettings(
+            metrics_port=_int("MAPA_METRICS_PORT", 0),
+            metrics_addr=os.environ.get("MAPA_METRICS_ADDR", "127.0.0.1"),
+            log_json=_bool("MAPA_LOG_JSON", True),
+            log_level=os.environ.get("MAPA_LOG_LEVEL", "INFO").upper(),
+        ),
     )
     settings.validate()
     return settings

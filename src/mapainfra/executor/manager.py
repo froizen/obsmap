@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import time
 import uuid
 from collections.abc import Mapping
@@ -19,6 +20,9 @@ from mapainfra.db import Database
 from mapainfra.executor.base import Runner, TargetResult
 from mapainfra.inventory import Inventory, Node
 from mapainfra.security.users import Role, User, UserStore
+from mapainfra.telemetry import Telemetry
+
+log = logging.getLogger("mapainfra.runs")
 
 
 class ExecError(Exception):
@@ -49,6 +53,7 @@ class ExecutionManager:
         credentials: Credentials,
         limits: Limits,
         runners: Mapping[str, Runner],
+        telemetry: Telemetry | None = None,
     ) -> None:
         self.db = db
         self.audit = audit
@@ -58,6 +63,7 @@ class ExecutionManager:
         self.credentials = credentials
         self.limits = limits
         self.runners = runners
+        self.telemetry = telemetry or Telemetry()
         self._global = asyncio.Semaphore(limits.global_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -233,16 +239,42 @@ class ExecutionManager:
                 )
 
         results: list[TargetResult] = []
-        try:
-            results = list(await asyncio.gather(*(one(n) for n in prep.nodes)))
-            status = "succeeded" if all(r.status == "ok" for r in results) else "failed"
-        except asyncio.CancelledError:
-            done = {r.node for r in results}
-            results = [TargetResult(n.name, "cancelled") for n in prep.nodes if n.name not in done]
-            status = "cancelled"
-        except Exception as exc:  # falha inesperada: registra e não derruba o painel
-            results = [TargetResult(n.name, "error", error=type(exc).__name__) for n in prep.nodes]
-            status = "failed"
+        started = time.perf_counter()
+        attributes: dict[str, str | int] = {
+            "mapa.run.id": run_id,
+            "mapa.action": prep.action.id,
+            "mapa.targets": len(prep.nodes),
+        }
+        with self.telemetry.tracer.start_as_current_span(
+            "run.execute", attributes=attributes
+        ) as span:
+            try:
+                results = list(await asyncio.gather(*(one(n) for n in prep.nodes)))
+                status = "succeeded" if all(r.status == "ok" for r in results) else "failed"
+            except asyncio.CancelledError:
+                results = [TargetResult(n.name, "cancelled") for n in prep.nodes]
+                status = "cancelled"
+            except Exception as exc:  # falha inesperada: registra e não derruba o painel
+                span.record_exception(exc)
+                results = [
+                    TargetResult(n.name, "error", error=type(exc).__name__) for n in prep.nodes
+                ]
+                status = "failed"
+            span.set_attribute("mapa.run.status", status)
+        elapsed = time.perf_counter() - started
+        attrs = {"action": prep.action.id, "status": status}
+        self.telemetry.runs.add(1, attrs)
+        self.telemetry.run_duration.record(elapsed, attrs)
+        log.info(
+            "execução finalizada",
+            extra={
+                "run": run_id,
+                "action": prep.action.id,
+                "status": status,
+                "duration_ms": round(elapsed * 1000),
+                "user": requester.username,
+            },
+        )
         self._finish(run_id, requester, status, results)
 
     def _finish(

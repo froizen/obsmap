@@ -53,11 +53,13 @@ def login(body: LoginBody, request: Request, response: Response, state: StateDep
     username = body.username.lower()
     if state.limiter.is_blocked(username, ip):
         state.audit.append("auth.login_blocked", username, {"ip": ip})
+        state.telemetry.logins.add(1, {"result": "blocked"})
         raise HTTPException(429, "muitas tentativas; aguarde alguns minutos")
     user = state.users.authenticate(username, body.password)
     if user is None:
         state.limiter.record_failure(username, ip)
         state.audit.append("auth.login_failed", username, {"ip": ip})
+        state.telemetry.logins.add(1, {"result": "bad_password"})
         raise HTTPException(401, GENERIC_FAIL)
 
     old = request.cookies.get(COOKIE_NAME)
@@ -69,6 +71,7 @@ def login(body: LoginBody, request: Request, response: Response, state: StateDep
     )
     _set_cookie(response, token)
     if mfa_ok:
+        state.telemetry.logins.add(1, {"result": "success"})
         state.limiter.clear_user(username)
         state.audit.append("auth.login", username, {"ip": ip, "mfa": False})
     else:
@@ -85,6 +88,7 @@ def _verify_code(
     if step is None or not state.users.record_totp_step(auth.user.id, step):
         state.limiter.record_failure(auth.user.username, ip)
         state.audit.append("auth.totp_failed", auth.user.username, {"ip": ip})
+        state.telemetry.logins.add(1, {"result": "bad_totp"})
         raise HTTPException(401, "código inválido")
     return step
 
@@ -96,6 +100,7 @@ def _complete_mfa(
     _set_cookie(response, token)
     state.limiter.clear_user(auth.user.username)
     state.audit.append(event, auth.user.username, {"ip": client_ip(request), "mfa": True})
+    state.telemetry.logins.add(1, {"result": "success"})
     user = state.users.get(auth.user.id)
     assert user is not None
     return _session_view(user, session)

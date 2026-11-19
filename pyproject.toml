@@ -18,6 +18,11 @@ dependencies = [
     "pyotp",
     "asyncssh",
     "pywinrm",
+    "httpx",
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-exporter-prometheus",
+    "prometheus-client",
 ]
 
 [project.scripts]

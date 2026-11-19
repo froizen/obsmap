@@ -11,10 +11,12 @@ from mapainfra.credentials import Credentials
 from mapainfra.db import Database
 from mapainfra.executor.manager import ExecutionManager
 from mapainfra.executor.ssh import HostKeyStore
+from mapainfra.health import HealthService
 from mapainfra.inventory import Inventory
 from mapainfra.security.ratelimit import LoginLimiter
 from mapainfra.security.sessions import SessionStore
 from mapainfra.security.users import UserStore
+from mapainfra.telemetry import Telemetry
 
 
 @dataclass
@@ -30,3 +32,5 @@ class AppState:
     credentials: Credentials
     host_keys: HostKeyStore
     manager: ExecutionManager
+    health: HealthService
+    telemetry: Telemetry

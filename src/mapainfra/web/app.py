@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,24 +15,40 @@ from mapainfra.actions import load_catalog
 from mapainfra.audit import AuditLog
 from mapainfra.config import Settings, load_settings
 from mapainfra.credentials import load_credentials
+from mapainfra.datasources import build_datasource
+from mapainfra.datasources.base import Datasource
 from mapainfra.db import Database
 from mapainfra.executor.base import Runner
 from mapainfra.executor.manager import ExecutionManager
 from mapainfra.executor.ssh import HostKeyStore, SSHRunner
 from mapainfra.executor.winrm import WinRMRunner
+from mapainfra.health import HealthService
 from mapainfra.inventory import load_inventory
 from mapainfra.security.ratelimit import LoginLimiter
 from mapainfra.security.sessions import SessionStore
 from mapainfra.security.users import UserStore
+from mapainfra.telemetry import Telemetry, setup_logging
 from mapainfra.web import routes_api, routes_auth
-from mapainfra.web.middleware import HTTPSOnlyMiddleware, SecurityHeadersMiddleware
+from mapainfra.web.middleware import (
+    HTTPSOnlyMiddleware,
+    SecurityHeadersMiddleware,
+    TelemetryMiddleware,
+)
 from mapainfra.web.state import AppState
 
 STATIC_DIR = Path(__file__).parent / "static"
+log = logging.getLogger("mapainfra")
 
 
-def build_state(settings: Settings, runners: dict[str, Runner] | None = None) -> AppState:
+def build_state(
+    settings: Settings,
+    runners: dict[str, Runner] | None = None,
+    datasource: Datasource | None = None,
+    telemetry: Telemetry | None = None,
+) -> AppState:
+    """Monta os objetos da aplicação. `datasource` e `runners` podem ser injetados (testes)."""
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    telemetry = telemetry or Telemetry()
     db = Database(settings.db_path)
     users = UserStore(db)
     audit = AuditLog(settings.audit_path, db)
@@ -42,7 +59,15 @@ def build_state(settings: Settings, runners: dict[str, Runner] | None = None) ->
     if runners is None:
         runners = {"linux": SSHRunner(host_keys), "windows": WinRMRunner()}
     manager = ExecutionManager(
-        db, audit, users, inventory, catalog, credentials, settings.limits, runners
+        db, audit, users, inventory, catalog, credentials, settings.limits, runners, telemetry
+    )
+    ds = datasource if datasource is not None else build_datasource(settings)
+    health = HealthService(
+        ds,
+        inventory,
+        settings.thresholds,
+        settings.health_interval_s,
+        telemetry,
     )
     return AppState(
         settings=settings,
@@ -63,20 +88,44 @@ def build_state(settings: Settings, runners: dict[str, Runner] | None = None) ->
         credentials=credentials,
         host_keys=host_keys,
         manager=manager,
+        health=health,
+        telemetry=telemetry,
     )
 
 
 def create_app(settings: Settings | None = None, state: AppState | None = None) -> FastAPI:
     if state is None:
-        state = build_state(settings or load_settings())
+        settings = settings or load_settings()
+        setup_logging(settings.observability.log_json, settings.observability.log_level)
+        state = build_state(settings)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        obs = state.settings.observability
         state.manager.mark_interrupted()
         state.sessions.purge_expired()
         state.audit.append("app.started", None, {"version": _version()})
+        metrics_server = None
+        if obs.metrics_port:
+            from prometheus_client import start_http_server
+
+            metrics_server, _ = start_http_server(
+                obs.metrics_port, addr=obs.metrics_addr, registry=state.telemetry.registry
+            )
+            log.info(
+                "métricas expostas", extra={"addr": obs.metrics_addr, "port": obs.metrics_port}
+            )
+        state.health.start()
+        log.info(
+            "painel iniciado",
+            extra={"version": _version(), "datasource": state.health.view(set())["datasource"]},
+        )
         yield
+        await state.health.stop()
         await state.manager.shutdown()
+        if metrics_server is not None:
+            metrics_server.shutdown()
+        state.telemetry.shutdown()
         state.audit.append("app.stopped", None, {})
 
     app = FastAPI(
@@ -88,7 +137,9 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
     )
     app.state.mapa = state
     app.add_middleware(SecurityHeadersMiddleware)
-    app.add_middleware(HTTPSOnlyMiddleware)  # último adicionado = primeiro a rodar
+    app.add_middleware(HTTPSOnlyMiddleware)
+    # último adicionado = primeiro a rodar: a telemetria mede inclusive as recusas de HTTPS
+    app.add_middleware(TelemetryMiddleware, telemetry=state.telemetry)
     app.include_router(routes_auth.router)
     app.include_router(routes_api.router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

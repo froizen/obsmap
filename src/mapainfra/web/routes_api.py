@@ -45,6 +45,13 @@ def actions(state: StateDep, auth: Reader) -> list[dict[str, Any]]:
     return [a.public_view() for a in state.catalog.actions if user.has_action(a.id)]
 
 
+@router.get("/health")
+def health(state: StateDep, auth: Reader) -> dict[str, Any]:
+    """Saúde dos nós visíveis ao usuário, lida do cache (não consulta o Prometheus)."""
+    visible = {n.name for n in state.inventory.nodes if auth.user.can_view_group(n.group)}
+    return state.health.view(visible)
+
+
 # --- execuções --------------------------------------------------------------------
 
 

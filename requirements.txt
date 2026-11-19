@@ -1,4 +1,6 @@
-# Dependências de runtime, versões fixadas. Atualize de propósito e rode pip-audit.
+# Dependências de runtime com versões fixadas (fecho transitivo completo).
+# Atualize de propósito e rode `pip-audit -r requirements.txt`.
+annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
 argon2-cffi==25.1.0
@@ -10,20 +12,35 @@ charset-normalizer==3.5.2
 click==8.5.1
 cryptography==50.0.2
 fastapi==0.165.0
+googleapis-common-protos==1.76.0
 h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
 idna==3.20
+opentelemetry-api==1.45.2
+opentelemetry-exporter-http-transport==0.66b2
+opentelemetry-exporter-otlp-common==0.66b2
+opentelemetry-exporter-otlp-proto-common==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-exporter-prometheus==0.66b2
+opentelemetry-proto==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-semantic-conventions==0.66b2
+prometheus_client==0.26.0
+protobuf==7.36.2
 pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
-pyotp==2.12.1
+PyOTP==2.12.1
 pyspnego==0.12.4
 pywinrm==0.5.0
 PyYAML==6.0.3
 requests==2.34.2
 requests_ntlm==1.3.0
+sspilib==0.6.0; sys_platform == "win32"
 starlette==1.10.0
-typing-inspection==0.4.5
 typing_extensions==4.16.0
+typing-inspection==0.4.5
 urllib3==2.8.0
 uvicorn==0.54.0
 xmltodict==1.0.4
