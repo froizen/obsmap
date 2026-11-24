@@ -27,6 +27,12 @@ def test_visao_publica_sem_endereco_nem_credencial() -> None:
     assert node is not None
     view = node.public_view()
     assert "address" not in view and "credential" not in view
+    assert view["kind"] == "web" and view["distro"] == "ubuntu"
+
+
+def test_tipo_padrao_e_servidor() -> None:
+    node = _inv([NODE]).get("a")
+    assert node is not None and node.kind == "server" and node.distro is None
 
 
 def test_porta_padrao_por_so() -> None:
@@ -50,6 +56,8 @@ NODE = {"name": "a", "group": "g", "os": "linux", "address": "h", "credential": 
         [{**NODE, "name": "../x"}],
         [{**NODE, "os": "solaris"}],
         [{**NODE, "campo_extra": 1}],
+        [{**NODE, "kind": "torradeira"}],
+        [{**NODE, "distro": "Ubuntu 22.04"}],
     ],
 )
 def test_inventario_invalido(nodes: list[dict[str, object]]) -> None:

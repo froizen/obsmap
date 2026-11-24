@@ -9,6 +9,10 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{0,62}$")]
+Distro = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
+
+# Tipo do nó: só muda o ícone no mapa.
+Kind = Literal["server", "vm", "database", "web", "container", "network", "storage"]
 
 
 class _Strict(BaseModel):
@@ -27,6 +31,8 @@ class Node(_Strict):
     port: int | None = Field(default=None, ge=1, le=65535)
     credential: Name
     description: str = ""
+    kind: Kind = "server"
+    distro: Distro | None = None  # ex.: ubuntu, debian, rocky, windows-server
     labels: dict[str, str] = Field(default_factory=dict)
 
     @property
@@ -41,6 +47,8 @@ class Node(_Strict):
             "name": self.name,
             "group": self.group,
             "os": self.os,
+            "kind": self.kind,
+            "distro": self.distro,
             "description": self.description,
             "labels": self.labels,
         }

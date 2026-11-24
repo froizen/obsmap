@@ -1,7 +1,10 @@
 // Frontend sem framework. Regras: nada de innerHTML com dados; tudo via textContent.
 // A política (permissão, risco, aprovação) é decidida no servidor; aqui é só conveniência.
 
+import { DISTROS, KINDS, brandMark, icon, osBadge } from "./icons.js";
+
 const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
 
 const state = {
   me: null,
@@ -11,6 +14,10 @@ const state = {
   selected: null,
   auditCursor: null,
   health: null,
+  tab: "map",
+  filter: { status: null, text: "" },
+  lastStatus: null, // nome -> status da última atualização (para avisar mudanças)
+  changed: new Set(),
 };
 
 const HEALTH_LABEL = {
@@ -34,18 +41,33 @@ function el(tag, attrs = {}, ...children) {
     else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? "" : v);
   }
   for (const c of children.flat()) {
-    if (c === null || c === undefined) continue;
+    if (c === null || c === undefined || c === false) continue;
     node.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
   return node;
 }
 
-function flash(msg, kind = "error") {
-  const f = $("#flash");
-  f.textContent = msg;
-  f.className = `flash flash-${kind}`;
-  f.hidden = !msg;
+// Avisos flutuantes (substituem o antigo bloco de mensagem).
+const TOAST_ICON = { error: "alert", ok: "check", warn: "alert", info: "clock" };
+function toast(msg, kind = "error", ms = 5000) {
+  if (!msg) return;
+  const box = $("#toasts");
+  const t = el(
+    "div",
+    { class: `toast toast-${kind}`, role: kind === "error" ? "alert" : "status" },
+    icon(TOAST_ICON[kind] || "clock"),
+    el("span", { class: "toast-msg" }, msg),
+    el("button", { type: "button", "aria-label": "Fechar aviso", onclick: () => dismiss() }, icon("x")),
+  );
+  const dismiss = () => {
+    t.classList.add("leaving");
+    setTimeout(() => t.remove(), 200);
+  };
+  box.append(t);
+  while (box.children.length > 4) box.firstElementChild.remove();
+  setTimeout(dismiss, ms);
 }
+const flash = (msg, kind = "error") => toast(msg, kind);
 
 class ApiError extends Error {
   constructor(status, detail) {
@@ -73,27 +95,84 @@ async function api(path, { method = "GET", body } = {}) {
   return data;
 }
 
+function toDate(ts) {
+  return typeof ts === "number" ? new Date(ts * 1000) : new Date(ts);
+}
+
 function fmtTime(ts) {
+  return ts ? toDate(ts).toLocaleString("pt-BR") : "";
+}
+
+function fmtAgo(ts) {
   if (!ts) return "";
-  const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts);
-  return d.toLocaleString("pt-BR");
+  const s = Math.round((Date.now() - toDate(ts).getTime()) / 1000);
+  if (s < 45) return "agora";
+  if (s < 3600) return `há ${Math.round(s / 60)} min`;
+  if (s < 86400) return `há ${Math.round(s / 3600)} h`;
+  return `há ${Math.round(s / 86400)} d`;
 }
 
 function show(view) {
   for (const id of ["view-login", "view-totp", "view-enroll", "view-main"]) {
     $(`#${id}`).hidden = id !== view;
   }
+  $("#nav").hidden = view !== "view-main";
+  $("#live").hidden = view !== "view-main";
 }
+
+// ---------- tema ----------
+
+function storedTheme() {
+  try {
+    return localStorage.getItem("obsmap-theme");
+  } catch {
+    return null;
+  }
+}
+
+function effectiveTheme() {
+  const t = document.documentElement.dataset.theme;
+  if (t) return t;
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function applyTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  const btn = $("#btn-theme");
+  btn.replaceChildren(icon(effectiveTheme() === "dark" ? "sun" : "moon"));
+}
+
+$("#btn-theme").addEventListener("click", () => {
+  const next = effectiveTheme() === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem("obsmap-theme", next);
+  } catch {
+    /* sem armazenamento: vale só nesta aba */
+  }
+  applyTheme(next);
+});
+
+// ---------- abas ----------
+
+function setTab(tab) {
+  state.tab = tab;
+  for (const b of $$(".nav-btn")) b.classList.toggle("active", b.dataset.tab === tab);
+  for (const t of ["map", "runs", "audit"]) $(`#tab-${t}`).hidden = t !== tab;
+  if (tab === "runs") loadRuns().catch(() => {});
+}
+
+for (const b of $$(".nav-btn")) b.addEventListener("click", () => setTab(b.dataset.tab));
 
 // ---------- sessão ----------
 
 function applySession(me) {
   state.me = me;
   state.csrf = me?.csrf || "";
-  $("#whoami").hidden = !me;
+  $("#whoami").hidden = !me?.username || me.next;
   if (me) {
     $("#who-name").textContent = me.username;
     $("#who-role").textContent = me.role;
+    $("#who-avatar").textContent = me.username.slice(0, 2);
   }
 }
 
@@ -112,6 +191,10 @@ async function route() {
 }
 
 async function boot() {
+  for (const n of $$("[data-icon]")) n.prepend(icon(n.dataset.icon));
+  $("#brand-mark").append(brandMark());
+  for (const n of $$("[data-brand]")) n.append(brandMark());
+  applyTheme(storedTheme());
   try {
     applySession(await api("/api/auth/me"));
   } catch {
@@ -131,7 +214,6 @@ $("#form-login").addEventListener("submit", async (ev) => {
       }),
     );
     ev.target.reset();
-    flash("");
     await route();
   } catch (e) {
     flash(e.message);
@@ -148,7 +230,6 @@ for (const [formId, path] of [
     try {
       applySession(await api(path, { method: "POST", body: { code } }));
       ev.target.reset();
-      flash("");
       await route();
     } catch (e) {
       flash(e.message);
@@ -164,6 +245,8 @@ $("#btn-logout").addEventListener("click", async () => {
   }
   applySession(null);
   stopPolling();
+  state.lastStatus = null;
+  state.selected = null;
   show("view-login");
 });
 
@@ -178,8 +261,9 @@ async function loadMain() {
   renderPanel();
   await loadRuns();
   const isAdmin = state.me.role === "admin";
-  $("#audit-section").hidden = !isAdmin;
+  $("#nav-audit").hidden = !isAdmin;
   if (isAdmin) await loadAudit(true);
+  setTab("map");
   startPolling();
 }
 
@@ -194,93 +278,241 @@ async function loadHealth() {
     if (e.status === 401) return handleExpired();
     state.health = null;
   }
+  detectChanges();
   renderHealthHeader();
+}
+
+// Compara com a última leitura: destaca o cartão e avisa quando um nó muda de estado.
+function detectChanges() {
+  const nodes = state.health?.nodes || {};
+  const prev = state.lastStatus;
+  state.changed = new Set();
+  if (prev) {
+    for (const [name, h] of Object.entries(nodes)) {
+      const before = prev[name];
+      if (!before || before === h.status) continue;
+      state.changed.add(name);
+      const worse = SEVERITY[h.status] < SEVERITY[before];
+      const kind = h.status === "ok" ? "ok" : worse ? (h.status === "warning" ? "warn" : "error") : "info";
+      toast(`${name}: ${HEALTH_LABEL[before]} → ${HEALTH_LABEL[h.status]}`, kind, 7000);
+    }
+  }
+  state.lastStatus = Object.fromEntries(Object.entries(nodes).map(([n, h]) => [n, h.status]));
 }
 
 function renderHealthHeader() {
   const h = state.health;
   const banner = $("#health-banner");
-  const fresh = $("#health-freshness");
-  const summary = $("#health-summary");
-  summary.replaceChildren();
+  const live = $("#live");
+  const liveText = $("#live-text");
+  banner.className = "banner";
+  live.className = "live";
   if (!h) {
     banner.hidden = false;
-    banner.textContent = "Não foi possível obter a saúde dos nós.";
-    fresh.textContent = "";
-    return;
-  }
-  if (!h.datasource) {
+    banner.classList.add("bad");
+    banner.replaceChildren(icon("alert"), "Não foi possível obter a saúde dos nós.");
+    live.classList.add("off");
+    liveText.textContent = "sem conexão";
+  } else if (!h.datasource) {
     banner.hidden = false;
-    banner.textContent = "Nenhuma fonte de dados configurada (defina OBSMAP_PROMETHEUS_URL).";
+    banner.replaceChildren(icon("alert"), "Nenhuma fonte de dados configurada (defina OBSMAP_PROMETHEUS_URL).");
+    live.classList.add("off");
+    liveText.textContent = "sem fonte de dados";
   } else if (h.stale || h.error) {
     banner.hidden = false;
-    banner.textContent = h.error
-      ? `Fonte de dados (${h.datasource}) indisponível; mostrando o último estado conhecido.`
-      : "Dados de saúde desatualizados.";
+    banner.classList.toggle("bad", Boolean(h.error));
+    banner.replaceChildren(
+      icon("alert"),
+      h.error
+        ? `Fonte de dados (${h.datasource}) indisponível; mostrando o último estado conhecido.`
+        : "Dados de saúde desatualizados.",
+    );
+    live.classList.add("stale");
+    liveText.textContent = h.age_s === null ? h.datasource : `${h.datasource} · ${Math.round(h.age_s)}s`;
   } else {
     banner.hidden = true;
+    liveText.textContent = h.age_s === null ? h.datasource : `ao vivo · ${h.datasource} · ${Math.round(h.age_s)}s`;
   }
-  fresh.textContent = h.age_s === null ? "" : `atualizado há ${Math.round(h.age_s)}s via ${h.datasource}`;
-  const counts = {};
-  for (const n of Object.values(h.nodes)) counts[n.status] = (counts[n.status] || 0) + 1;
-  for (const status of ["down", "critical", "warning", "ok", "unknown"]) {
-    if (!counts[status]) continue;
-    summary.append(
-      el(
-        "span",
-        { class: `pill pill-${status}` },
-        el("span", { class: `dot dot-${status}` }),
-        `${counts[status]} ${HEALTH_LABEL[status]}`,
-      ),
+  renderStats();
+}
+
+function renderStats() {
+  const counts = { ok: 0, warning: 0, critical: 0, down: 0, unknown: 0 };
+  for (const n of state.inventory.nodes) counts[nodeHealth(n.name).status] += 1;
+  const tile = (key, label, value) =>
+    el(
+      "button",
+      {
+        type: "button",
+        class: `stat stat-${key} ${state.filter.status === key || (key === "total" && !state.filter.status) ? "active" : ""} ${value === 0 ? "zero" : ""}`,
+        "aria-pressed": state.filter.status === key ? "true" : "false",
+        onclick: () => {
+          state.filter.status = key === "total" || state.filter.status === key ? null : key;
+          renderStats();
+          renderMap();
+        },
+      },
+      el("span", { class: "stat-value" }, value),
+      el("span", { class: "stat-label" }, key === "total" ? null : el("span", { class: `dot dot-${key}` }), label),
     );
+  $("#stats").replaceChildren(
+    tile("total", "nós no mapa", state.inventory.nodes.length),
+    ...["ok", "warning", "critical", "down", "unknown"].map((s) => tile(s, HEALTH_LABEL[s], counts[s])),
+  );
+}
+
+function matchesFilter(n) {
+  const { status, text } = state.filter;
+  if (status && nodeHealth(n.name).status !== status) return false;
+  if (!text) return true;
+  const hay = [n.name, n.group, n.os, n.kind, n.distro, DISTROS[n.distro], n.description, ...Object.values(n.labels || {})]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(text);
+}
+
+function nodeIcon(n, lg = false) {
+  const h = nodeHealth(n.name);
+  const brand = n.distro ? `distro-${n.distro}` : `os-${n.os}`;
+  return el(
+    "span",
+    { class: `node-icon st-${h.status} ${lg ? "lg" : ""}`, title: KINDS[n.kind] || n.kind },
+    icon(n.kind || "server"),
+    el("span", { class: `os-badge ${brand}`, title: n.os === "windows" ? "Windows" : "Linux" }, osBadge(n.os)),
+  );
+}
+
+function distroChip(n) {
+  const label = DISTROS[n.distro] || n.distro || (n.os === "windows" ? "Windows" : "Linux");
+  const cls = n.distro ? `distro-${n.distro}` : `os-${n.os}`;
+  return el("span", { class: `chip ${cls}` }, el("span", { class: "chip-dot" }), label);
+}
+
+function miniBar(label, value) {
+  if (value === null || value === undefined) return null;
+  const pct = Math.max(0, Math.min(100, value));
+  const level = pct >= 90 ? "bad" : pct >= 75 ? "warn" : "ok";
+  return el(
+    "span",
+    { class: "mini" },
+    el("span", {}, label),
+    el("progress", { max: "100", value: String(pct), class: `bar bar-${level}` }),
+    el("span", {}, `${Math.round(pct)}%`),
+  );
+}
+
+function selectNode(name) {
+  state.selected = state.selected === name ? null : name;
+  renderMap();
+  renderPanel();
+  if (state.selected && matchMedia("(max-width: 1050px)").matches) {
+    $("#panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
+}
+
+function nodeCard(n) {
+  const h = nodeHealth(n.name);
+  const firing = (h.alerts || []).filter((a) => a.state === "firing").length;
+  const selected = state.selected === n.name;
+  const meters = [miniBar("CPU", h.cpu_pct), miniBar("MEM", h.memory_pct), miniBar("DSK", h.disk_pct)].filter(Boolean);
+  return el(
+    "button",
+    {
+      type: "button",
+      class: `node node-${h.status} ${selected ? "selected" : ""} ${state.changed.has(n.name) ? "changed" : ""}`,
+      "aria-pressed": selected ? "true" : "false",
+      "aria-label": `${n.name}: ${HEALTH_LABEL[h.status]}`,
+      title: h.reasons?.length ? h.reasons.join(" | ") : HEALTH_LABEL[h.status],
+      onclick: () => selectNode(n.name),
+    },
+    el(
+      "span",
+      { class: "node-top" },
+      nodeIcon(n),
+      el("span", { class: "state-pill" }, el("span", { class: "dot" }), HEALTH_LABEL[h.status]),
+    ),
+    el("span", { class: "node-name" }, n.name),
+    el("span", { class: "node-desc" }, n.description || KINDS[n.kind] || ""),
+    meters.length ? el("span", { class: "node-meters" }, meters) : null,
+    el(
+      "span",
+      { class: "node-foot" },
+      distroChip(n),
+      firing ? el("span", { class: "alert-count" }, icon("alert"), `${firing} alerta${firing > 1 ? "s" : ""}`) : null,
+    ),
+  );
 }
 
 function renderMap() {
   const map = $("#map");
   map.replaceChildren();
+  const filtering = Boolean(state.filter.status || state.filter.text);
+  $("#btn-clear-filter").hidden = !filtering;
+  let shown = 0;
   for (const [name, group] of Object.entries(state.inventory.groups)) {
-    const nodes = state.inventory.nodes
-      .filter((n) => n.group === name)
+    const all = state.inventory.nodes.filter((n) => n.group === name);
+    if (all.length === 0) continue;
+    const nodes = all
+      .filter(matchesFilter)
       .sort(
         (a, b) =>
           SEVERITY[nodeHealth(a.name).status] - SEVERITY[nodeHealth(b.name).status] ||
           a.name.localeCompare(b.name),
       );
-    const cards = nodes.map((n) => {
-      const h = nodeHealth(n.name);
-      const firing = (h.alerts || []).filter((a) => a.state === "firing").length;
-      const cpu = h.cpu_pct !== null && h.cpu_pct !== undefined ? ` · CPU ${Math.round(h.cpu_pct)}%` : "";
-      return el(
-        "button",
-        {
-          type: "button",
-          class: `node node-${h.status} ${state.selected === n.name ? "selected" : ""}`,
-          "aria-pressed": state.selected === n.name ? "true" : "false",
-          "aria-label": `${n.name}: ${HEALTH_LABEL[h.status]}`,
-          title: h.reasons?.length ? h.reasons.join(" | ") : HEALTH_LABEL[h.status],
-          onclick: () => {
-            state.selected = n.name;
-            renderMap();
-            renderPanel();
-          },
-        },
-        el("span", { class: `dot dot-${h.status}` }),
-        el("span", { class: "node-name" }, n.name),
-        el("span", { class: "node-os" }, n.os, cpu, firing ? ` · ${firing} alerta(s)` : ""),
-      );
-    });
+    if (nodes.length === 0) continue;
+    shown += nodes.length;
+    const dots = all.map((n) => el("span", { class: `dot dot-${nodeHealth(n.name).status}`, title: n.name }));
+    map.append(
+      el(
+        "section",
+        { class: "zone" },
+        el(
+          "div",
+          { class: "zone-head" },
+          el("h3", {}, name),
+          el("span", { class: "muted" }, group.description || ""),
+          el("span", { class: "zone-dots", "aria-hidden": "true" }, dots),
+        ),
+        el("div", { class: "nodes" }, nodes.map(nodeCard)),
+      ),
+    );
+  }
+  if (shown === 0) {
     map.append(
       el(
         "div",
-        { class: "group" },
-        el("h3", {}, name),
-        group.description ? el("p", { class: "muted" }, group.description) : null,
-        el("div", { class: "nodes" }, cards),
+        { class: "zone zone-empty muted" },
+        state.inventory.nodes.length ? "Nenhum nó corresponde ao filtro." : "O inventário está vazio.",
       ),
     );
   }
 }
+
+$("#map-search").addEventListener("input", (ev) => {
+  state.filter.text = ev.target.value.trim().toLowerCase();
+  renderMap();
+});
+
+$("#btn-clear-filter").addEventListener("click", () => {
+  state.filter = { status: null, text: "" };
+  $("#map-search").value = "";
+  renderStats();
+  renderMap();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if ($("#view-main").hidden || $("#dlg-run").open) return;
+  const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName);
+  if (ev.key === "/" && !typing) {
+    ev.preventDefault();
+    setTab("map");
+    $("#map-search").focus();
+  } else if (ev.key === "Escape") {
+    if (document.activeElement === $("#map-search")) $("#map-search").blur();
+    else if (state.selected) selectNode(state.selected);
+  }
+});
 
 function selectedNode() {
   return state.inventory.nodes.find((n) => n.name === state.selected) || null;
@@ -292,33 +524,37 @@ function meter(label, value) {
   }
   const pct = Math.max(0, Math.min(100, value));
   const level = pct >= 90 ? "bad" : pct >= 75 ? "warn" : "ok";
-  const bar = el("progress", { max: "100", value: String(pct), class: `bar bar-${level}` });
+  const bar = el("progress", { max: "100", value: String(pct), class: `bar lg bar-${level}` });
   return el("div", { class: "meter" }, el("span", {}, label), bar, el("span", {}, `${pct.toFixed(0)}%`));
 }
 
 function renderNodeHealth(node) {
   const h = nodeHealth(node.name);
   const status = $("#panel-status");
-  status.hidden = false;
-  status.className = `node-status status-${h.status}`;
-  status.replaceChildren(el("span", { class: `dot dot-${h.status}` }), ` ${HEALTH_LABEL[h.status]}`);
+  status.className = `status-banner status-${h.status}`;
+  status.replaceChildren(el("span", { class: `dot dot-${h.status}` }), HEALTH_LABEL[h.status]);
+  $("#panel-icon").replaceChildren(nodeIcon(node, true));
   const parts = [];
   if (h.reasons?.length) parts.push(el("ul", { class: "reasons" }, h.reasons.map((r) => el("li", {}, r))));
   parts.push(meter("CPU", h.cpu_pct), meter("Memória", h.memory_pct), meter("Disco", h.disk_pct));
   const alerts = h.alerts || [];
   if (alerts.length) {
-    parts.push(el("h3", { class: "subhead" }, "Alertas"));
+    parts.push(el("h3", { class: "subhead" }, `Alertas (${alerts.length})`));
     for (const a of alerts) {
       const firing = a.state === "firing";
       parts.push(
         el(
           "div",
           { class: `alert ${firing ? `alert-${a.severity}` : "alert-pending"}` },
-          el("strong", {}, a.name),
-          ` · ${a.severity} · ${firing ? "disparado" : "pendente"}`,
-          a.active_at ? ` desde ${fmtTime(a.active_at)}` : "",
+          el(
+            "div",
+            { class: "alert-head" },
+            el("strong", {}, a.name),
+            el("span", { class: "alert-meta" }, `${a.severity} · ${firing ? "disparado" : "pendente"}`),
+          ),
           a.summary ? el("div", {}, a.summary) : null,
           a.description ? el("div", { class: "muted" }, a.description) : null,
+          a.active_at ? el("div", { class: "alert-meta" }, `desde ${fmtTime(a.active_at)} (${fmtAgo(a.active_at)})`) : null,
         ),
       );
     }
@@ -332,19 +568,25 @@ function renderPanel() {
   const details = $("#panel-details");
   details.replaceChildren();
   $("#panel-noactions").hidden = true;
+  $("#panel-empty").hidden = Boolean(node);
+  $("#panel-content").hidden = !node;
   if (!node) {
-    $("#panel-title").textContent = "Selecione um nó";
-    $("#panel-status").hidden = true;
-    $("#panel-health").replaceChildren();
     form.hidden = true;
     return;
   }
   $("#panel-title").textContent = node.name;
+  $("#panel-tags").replaceChildren(
+    distroChip(node),
+    el("span", { class: "chip" }, KINDS[node.kind] || node.kind),
+    el("span", { class: "chip" }, `grupo ${node.group}`),
+  );
   renderNodeHealth(node);
   const rows = [
-    ["Grupo", node.group],
-    ["SO", node.os],
     ["Descrição", node.description || "-"],
+    ["Tipo", KINDS[node.kind] || node.kind],
+    ["Sistema", node.os === "windows" ? "Windows" : "Linux"],
+    ["Distro", DISTROS[node.distro] || node.distro || "-"],
+    ["Grupo", node.group],
     ...Object.entries(node.labels || {}).map(([k, v]) => [k, v]),
   ];
   for (const [k, v] of rows) details.append(el("dt", {}, k), el("dd", {}, v));
@@ -362,6 +604,12 @@ function renderPanel() {
   form.hidden = false;
   renderActionFields();
 }
+
+$("#panel-close").addEventListener("click", () => {
+  state.selected = null;
+  renderMap();
+  renderPanel();
+});
 
 function currentAction() {
   return state.actions.find((a) => a.id === $("#run-action").value) || null;
@@ -388,9 +636,16 @@ function renderActionFields() {
   const risky = action.risk !== "low";
   const risk = $("#run-risk");
   risk.hidden = !risky && !action.needs_approval;
-  risk.textContent = action.needs_approval
-    ? `Risco ${action.risk}: precisa de aprovação de outra pessoa antes de rodar.`
-    : `Risco ${action.risk}.`;
+  risk.replaceChildren(
+    icon(action.risk === "high" ? "shield" : "alert"),
+    el(
+      "span",
+      {},
+      action.needs_approval
+        ? `Risco ${action.risk}: precisa de aprovação de outra pessoa antes de rodar.`
+        : `Risco ${action.risk}.`,
+    ),
+  );
   risk.className = `risk risk-${action.risk}`;
   $("#run-confirm-wrap").hidden = !risky;
   $("#run-confirm").checked = false;
@@ -404,7 +659,7 @@ $("#form-run").addEventListener("submit", async (ev) => {
   const node = selectedNode();
   if (!action || !node) return;
   if (action.risk !== "low" && !$("#run-confirm").checked) {
-    flash("Confirme que entende o impacto da ação.");
+    flash("Confirme que entende o impacto da ação.", "warn");
     return;
   }
   const params = {};
@@ -418,7 +673,9 @@ $("#form-run").addEventListener("submit", async (ev) => {
       body: { action: action.id, targets: [node.name], params },
     });
     flash(
-      run.status === "pending_approval" ? "Pedido criado; aguardando aprovação." : "Execução iniciada.",
+      run.status === "pending_approval"
+        ? `${action.title}: pedido criado, aguardando aprovação.`
+        : `${action.title} iniciada em ${node.name}.`,
       "ok",
     );
     $("#run-confirm").checked = false;
@@ -440,14 +697,20 @@ const STATUS_LABEL = {
   interrupted: "interrompida",
 };
 
+const runStatus = (s) => el("span", { class: `status status-${s}` }, STATUS_LABEL[s] || s);
+
 async function runVerb(id, verb) {
   try {
     await api(`/api/runs/${encodeURIComponent(id)}/${verb}`, { method: "POST" });
+    const done = { approve: "Execução aprovada.", reject: "Execução rejeitada.", cancel: "Execução cancelada." };
+    flash(done[verb], verb === "approve" ? "ok" : "info");
     await loadRuns();
   } catch (e) {
     flash(e.message);
   }
 }
+
+const btn = (label, cls, onclick) => el("button", { type: "button", class: `btn btn-ghost btn-sm ${cls}`, onclick }, label);
 
 async function loadRuns() {
   let runs;
@@ -458,46 +721,67 @@ async function loadRuns() {
     throw e;
   }
   const me = state.me.username;
+  const canApprove = state.me.role !== "reader";
+  let waitingMe = 0;
   const body = $("#runs-body");
   body.replaceChildren(
     ...runs.map((r) => {
-      const buttons = [el("button", { type: "button", class: "link", onclick: () => openRun(r.id) }, "Detalhes")];
-      if (r.status === "pending_approval" && r.requester !== me) {
-        buttons.push(el("button", { type: "button", class: "link", onclick: () => runVerb(r.id, "approve") }, "Aprovar"));
-        buttons.push(el("button", { type: "button", class: "link danger", onclick: () => runVerb(r.id, "reject") }, "Rejeitar"));
+      const buttons = [btn("Detalhes", "", () => openRun(r.id))];
+      const needsMe = r.status === "pending_approval" && r.requester !== me && canApprove;
+      if (needsMe) {
+        waitingMe += 1;
+        buttons.push(btn("Aprovar", "btn-ok", () => runVerb(r.id, "approve")));
+        buttons.push(btn("Rejeitar", "btn-danger", () => runVerb(r.id, "reject")));
       }
       if ((r.status === "running" || r.status === "pending_approval") && (r.requester === me || state.me.role === "admin")) {
-        buttons.push(el("button", { type: "button", class: "link danger", onclick: () => runVerb(r.id, "cancel") }, "Cancelar"));
+        buttons.push(btn("Cancelar", "btn-danger", () => runVerb(r.id, "cancel")));
       }
       return el(
         "tr",
-        {},
-        el("td", {}, fmtTime(r.created_at)),
-        el("td", {}, r.action),
+        { class: needsMe ? "needs-me" : "" },
+        el("td", { class: "when" }, fmtAgo(r.created_at), el("small", {}, fmtTime(r.created_at))),
+        el("td", {}, el("strong", {}, r.action)),
         el("td", {}, r.targets.join(", ")),
-        el("td", {}, r.requester || "", r.approver ? ` (aprov. ${r.approver})` : ""),
-        el("td", {}, el("span", { class: `status status-${r.status}` }, STATUS_LABEL[r.status] || r.status)),
+        el("td", {}, r.requester || "", r.approver ? el("small", { class: "muted" }, ` · aprov. ${r.approver}`) : null),
+        el("td", {}, runStatus(r.status)),
         el("td", { class: "actions" }, buttons),
       );
     }),
   );
+  $("#runs-empty").hidden = runs.length > 0;
+  const badge = $("#runs-badge");
+  badge.hidden = waitingMe === 0;
+  badge.textContent = String(waitingMe);
+  badge.title = `${waitingMe} execução(ões) aguardando sua aprovação`;
 }
 
 async function openRun(id) {
   const run = await api(`/api/runs/${encodeURIComponent(id)}`);
-  $("#dlg-title").textContent = `${run.action} - ${STATUS_LABEL[run.status] || run.status}`;
+  $("#dlg-title").replaceChildren(`${run.action} `, runStatus(run.status));
   const parts = [
-    el("p", { class: "muted" }, `Pedido por ${run.requester} em ${fmtTime(run.created_at)}`, run.approver ? `, aprovado por ${run.approver}` : ""),
+    el(
+      "p",
+      { class: "muted" },
+      `Pedido por ${run.requester} em ${fmtTime(run.created_at)}`,
+      run.approver ? `, aprovado por ${run.approver}` : "",
+    ),
   ];
   if (Object.keys(run.params).length) {
     parts.push(el("p", {}, "Parâmetros: ", el("code", {}, JSON.stringify(run.params))));
   }
   for (const r of run.results) {
+    const ok = r.status === "succeeded" || r.exit_code === 0;
     parts.push(
       el(
         "div",
         { class: "result" },
-        el("h3", {}, `${r.node}: ${r.status}`, r.exit_code !== null ? ` (exit ${r.exit_code})` : "", ` - ${r.duration_ms} ms`),
+        el(
+          "h3",
+          {},
+          el("span", { class: `dot dot-${ok ? "ok" : "down"}` }),
+          r.node,
+          el("span", { class: "muted" }, `${r.status}${r.exit_code !== null ? ` · exit ${r.exit_code}` : ""} · ${r.duration_ms} ms`),
+        ),
         r.error ? el("p", { class: "risk risk-high" }, r.error) : null,
         r.stdout ? el("pre", {}, r.stdout) : null,
         r.stderr ? el("pre", { class: "stderr" }, r.stderr) : null,
@@ -505,11 +789,15 @@ async function openRun(id) {
       ),
     );
   }
+  if (!run.results.length) parts.push(el("p", { class: "muted" }, "Ainda sem resultados."));
   $("#dlg-body").replaceChildren(...parts);
   $("#dlg-run").showModal();
 }
 
 $("#dlg-close").addEventListener("click", () => $("#dlg-run").close());
+$("#dlg-run").addEventListener("click", (ev) => {
+  if (ev.target === ev.currentTarget) ev.currentTarget.close(); // clique fora fecha
+});
 $("#btn-refresh-runs").addEventListener("click", () => loadRuns());
 
 // ---------- auditoria ----------
@@ -527,11 +815,11 @@ async function loadAudit(reset) {
       el(
         "tr",
         {},
-        el("td", {}, r.seq),
-        el("td", {}, fmtTime(r.ts)),
-        el("td", {}, r.event),
+        el("td", { class: "muted" }, r.seq),
+        el("td", { class: "when" }, fmtAgo(r.ts), el("small", {}, fmtTime(r.ts))),
+        el("td", {}, el("span", { class: "ev" }, r.event)),
         el("td", {}, r.actor || "sistema"),
-        el("td", {}, el("code", { class: "wrap" }, JSON.stringify(r.data))),
+        el("td", { class: "data" }, el("code", {}, JSON.stringify(r.data))),
       ),
     );
   }
@@ -577,7 +865,7 @@ function stopPolling() {
 function handleExpired() {
   stopPolling();
   applySession(null);
-  flash("Sessão expirada. Entre novamente.");
+  flash("Sessão expirada. Entre novamente.", "warn");
   show("view-login");
 }
 

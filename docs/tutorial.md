@@ -87,8 +87,14 @@ Nos próximos logins o painel pede só o código. Se perder o celular:
 
 ### A6. O mapa vivo
 
-Os quatro nós devem aparecer **verdes**, com a CPU em cada cartão. Clique num nó para ver
-CPU/memória/disco e os alertas.
+Os seis nós devem aparecer **verdes**. Cada cartão mostra um ícone pelo tipo (servidor web,
+VM, container, banco...) com um selo do sistema (pinguim para Linux, janela para Windows), o
+nome da distro e barras de CPU, memória e disco. Clique num nó para abrir o painel com métricas,
+alertas e ações. Outros atalhos:
+
+- clique nos **números do topo** para filtrar por estado (ex.: só os "fora do ar");
+- **`/`** foca a busca (nome, grupo, distro, descrição); **Esc** fecha o painel do nó;
+- o botão de **sol/lua** troca entre tema claro e escuro.
 
 Agora provoque problemas. Rode no terminal 3 ou abra as URLs no navegador:
 
@@ -100,7 +106,8 @@ curl.exe http://127.0.0.1:9099/control/up/web-02       # web-02 volta a VERDE
 curl.exe http://127.0.0.1:9099/control/reset           # tudo normal
 ```
 
-Em até ~5 s o mapa muda sozinho, e o resumo no topo conta quantos nós estão em cada estado.
+Em até ~5 s o mapa muda sozinho: o cartão pisca, aparece um aviso no canto
+(`web-02: ok → fora do ar`) e o resumo no topo é recalculado.
 
 **Prometheus caiu?** Pare o terminal 1 (Ctrl+C). O painel mostra um aviso e, depois de 3
 intervalos, os nós ficam **cinza** (sem dados). Ele não mostra verde velho como se fosse atual.
@@ -196,6 +203,9 @@ Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down 
 1. **Inventário**: copie `examples/inventory.yaml` e liste seus nós. O valor de
    `labels.instance` precisa ser **exatamente** o label `instance` do alvo no seu Prometheus
    (ex.: `srv-web-01:9100`). Se você usa outro label, defina `OBSMAP_PROMETHEUS_INSTANCE_LABEL`.
+   Opcionais, só para o visual: `kind` (`server`, `vm`, `database`, `web`, `container`,
+   `network`, `storage`) escolhe o ícone, e `distro` (`ubuntu`, `debian`, `rocky`,
+   `windows-server`...) mostra o nome e a cor da distro.
 2. **Prometheus**: `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
    use `OBSMAP_PROMETHEUS_TOKEN_FILE=/caminho/token` (só é enviado por https). Para uma CA interna,
    use `OBSMAP_PROMETHEUS_CA_FILE`.

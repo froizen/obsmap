@@ -1,9 +1,16 @@
 # Inventário de EXEMPLO. Endereços em 192.0.2.0/24 (TEST-NET-1, RFC 5737), não roteáveis.
 # O navegador só conhece o `name`; endereço e credencial ficam no servidor.
+#
+# `kind` (opcional, padrão server) e `distro` (opcional) só mudam o ícone no mapa.
+#   kind:   server | vm | database | web | container | network | storage
+#   distro: ubuntu, debian, rhel, rocky, alma, centos, fedora, suse, alpine, amazon,
+#           arch, oracle, windows-server (outros valores aparecem como texto)
 
 groups:
   web:
     description: Servidores web de exemplo
+  app:
+    description: Aplicação e cache de exemplo
   db:
     description: Bancos de dados de exemplo
   win:
@@ -13,6 +20,8 @@ nodes:
   - name: web-01
     group: web
     os: linux
+    kind: web
+    distro: ubuntu
     address: 192.0.2.11
     credential: linux-padrao
     description: Nginx de exemplo
@@ -21,14 +30,38 @@ nodes:
   - name: web-02
     group: web
     os: linux
+    kind: web
+    distro: debian
     address: 192.0.2.12
     credential: linux-padrao
     description: Nginx de exemplo
     labels: { instance: "web-02:9100" }
 
+  - name: app-01
+    group: app
+    os: linux
+    kind: vm
+    distro: rocky
+    address: 192.0.2.15
+    credential: linux-padrao
+    description: VM da aplicação de exemplo
+    labels: { instance: "app-01:9100" }
+
+  - name: cache-01
+    group: app
+    os: linux
+    kind: container
+    distro: alpine
+    address: 192.0.2.16
+    credential: linux-padrao
+    description: Redis de exemplo em container
+    labels: { instance: "cache-01:9100" }
+
   - name: db-01
     group: db
     os: linux
+    kind: database
+    distro: ubuntu
     address: 192.0.2.21
     credential: linux-padrao
     description: PostgreSQL de exemplo
@@ -37,6 +70,8 @@ nodes:
   - name: win-01
     group: win
     os: windows
+    kind: server
+    distro: windows-server
     address: 192.0.2.31
     credential: windows-padrao
     description: IIS de exemplo

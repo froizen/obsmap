@@ -38,7 +38,7 @@ def test_criar_usuario_e_verificar_auditoria(
 def test_check_config(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["check-config"]) == 0
     out = capsys.readouterr().out
-    assert "4 nós" in out and "não configuradas" in out
+    assert "6 nós" in out and "não configuradas" in out
 
 
 def test_serve_recusa_rede_sem_tls() -> None:

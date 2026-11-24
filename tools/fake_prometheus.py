@@ -30,6 +30,8 @@ DEFAULT = {
     "web-02:9100": {"up": 1, "cpu": 31.0, "memory": 48.0, "disk": 52.0},
     "db-01:9100": {"up": 1, "cpu": 12.0, "memory": 66.0, "disk": 71.0},
     "win-01:9182": {"up": 1, "cpu": 8.0, "memory": 58.0, "disk": 44.0},
+    "app-01:9100": {"up": 1, "cpu": 37.0, "memory": 52.0, "disk": 29.0},
+    "cache-01:9100": {"up": 1, "cpu": 6.0, "memory": 34.0, "disk": 18.0},
 }
 
 _lock = threading.Lock()

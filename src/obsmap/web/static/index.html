@@ -3,119 +3,177 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mapa de infraestrutura</title>
+  <meta name="color-scheme" content="light dark">
+  <title>obsmap</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <h1>Mapa de infraestrutura</h1>
-    <div id="whoami" class="whoami" hidden>
-      <span id="who-name"></span>
-      <span id="who-role" class="badge"></span>
-      <button id="btn-logout" type="button" class="link">Sair</button>
+    <div class="brand"><span id="brand-mark" class="brand-mark"></span><span class="brand-name">obsmap</span></div>
+
+    <nav id="nav" class="nav" aria-label="Seções" hidden>
+      <button type="button" class="nav-btn active" data-tab="map"><span data-icon="map"></span>Mapa</button>
+      <button type="button" class="nav-btn" data-tab="runs"><span data-icon="list"></span>Execuções<span id="runs-badge" class="count" hidden></span></button>
+      <button type="button" class="nav-btn" data-tab="audit" id="nav-audit" hidden><span data-icon="shield"></span>Auditoria</button>
+    </nav>
+
+    <div class="top-right">
+      <span id="live" class="live" hidden><span class="live-dot"></span><span id="live-text"></span></span>
+      <button id="btn-theme" type="button" class="icon-btn" aria-label="Alternar tema claro/escuro" title="Alternar tema"></button>
+      <div id="whoami" class="whoami" hidden>
+        <span id="who-avatar" class="avatar" aria-hidden="true"></span>
+        <span class="who"><span id="who-name" class="who-name"></span><span id="who-role" class="who-role"></span></span>
+        <button id="btn-logout" type="button" class="icon-btn" aria-label="Sair" title="Sair"><span data-icon="logout"></span></button>
+      </div>
     </div>
   </header>
 
   <main>
-    <p id="flash" class="flash" role="status" hidden></p>
-
-    <section id="view-login" class="card narrow" hidden>
-      <h2>Entrar</h2>
-      <form id="form-login" autocomplete="on">
-        <label>Usuário <input name="username" autocomplete="username" required maxlength="64"></label>
-        <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
-        <button type="submit">Entrar</button>
-      </form>
+    <section id="view-login" class="auth" hidden>
+      <div class="auth-card">
+        <div class="auth-brand"><span class="brand-mark lg" data-brand></span></div>
+        <h1>Entrar no obsmap</h1>
+        <p class="muted">Mapa vivo da infraestrutura, com runbooks auditados.</p>
+        <form id="form-login" autocomplete="on">
+          <label>Usuário <input name="username" autocomplete="username" required maxlength="64" autofocus></label>
+          <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
+          <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+        </form>
+      </div>
     </section>
 
-    <section id="view-totp" class="card narrow" hidden>
-      <h2>Código do autenticador</h2>
-      <form id="form-totp">
-        <label>Código de 6 dígitos <input name="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9 ]{6,7}"></label>
-        <button type="submit">Confirmar</button>
-      </form>
+    <section id="view-totp" class="auth" hidden>
+      <div class="auth-card">
+        <div class="auth-brand"><span class="auth-icon" data-icon="lock"></span></div>
+        <h1>Verificação em duas etapas</h1>
+        <p class="muted">Digite o código de 6 dígitos do seu app autenticador.</p>
+        <form id="form-totp">
+          <label>Código <input name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9 ]{6,7}" maxlength="7"></label>
+          <button type="submit" class="btn btn-primary btn-block">Confirmar</button>
+        </form>
+      </div>
     </section>
 
-    <section id="view-enroll" class="card narrow" hidden>
-      <h2>Cadastrar autenticador (obrigatório)</h2>
-      <p>Operadores e admins precisam de MFA. Adicione esta chave no seu app autenticador
-        (Aegis, Google Authenticator, 1Password...) e digite o código gerado.</p>
-      <p>Chave: <code id="enroll-secret" class="secret"></code></p>
-      <p class="muted">URI: <code id="enroll-uri" class="wrap"></code></p>
-      <form id="form-enroll">
-        <label>Código de 6 dígitos <input name="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9 ]{6,7}"></label>
-        <button type="submit">Ativar MFA</button>
-      </form>
+    <section id="view-enroll" class="auth" hidden>
+      <div class="auth-card wide">
+        <div class="auth-brand"><span class="auth-icon" data-icon="shield"></span></div>
+        <h1>Cadastrar autenticador</h1>
+        <p class="muted">Operadores e admins precisam de MFA. Adicione esta chave no seu app
+          autenticador (Aegis, Google Authenticator, 1Password...) e digite o código gerado.</p>
+        <div class="secret-box">
+          <span class="muted">Chave</span>
+          <code id="enroll-secret" class="secret"></code>
+          <details><summary>URI otpauth</summary><code id="enroll-uri" class="wrap"></code></details>
+        </div>
+        <form id="form-enroll">
+          <label>Código <input name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9 ]{6,7}" maxlength="7"></label>
+          <button type="submit" class="btn btn-primary btn-block">Ativar MFA</button>
+        </form>
+      </div>
     </section>
 
     <section id="view-main" hidden>
-      <div class="layout">
-        <section class="card">
-          <div class="card-head">
-            <h2>Mapa</h2>
-            <span id="health-freshness" class="muted"></span>
-          </div>
-          <p id="health-banner" class="flash flash-error" hidden></p>
-          <div id="health-summary" class="summary" aria-label="Resumo de saúde"></div>
-          <div id="map" class="map"></div>
-          <p class="legend">
-            <span><span class="dot dot-ok"></span> ok</span>
-            <span><span class="dot dot-warning"></span> atenção</span>
-            <span><span class="dot dot-critical"></span> crítico</span>
-            <span><span class="dot dot-down"></span> fora do ar</span>
-            <span><span class="dot dot-unknown"></span> sem dados</span>
-          </p>
-        </section>
+      <!-- Aba: mapa -->
+      <section id="tab-map" class="tab">
+        <div id="stats" class="stats" aria-label="Resumo de saúde (clique para filtrar)"></div>
+        <p id="health-banner" class="banner" role="status" hidden></p>
 
-        <aside id="panel" class="card panel">
-          <h2 id="panel-title">Selecione um nó</h2>
-          <p id="panel-status" class="node-status" hidden></p>
-          <div id="panel-health"></div>
-          <dl id="panel-details" class="details"></dl>
-          <form id="form-run" hidden>
-            <label>Ação <select id="run-action" name="action"></select></label>
-            <p id="run-action-desc" class="muted"></p>
-            <div id="run-params"></div>
-            <p id="run-risk" class="risk" hidden></p>
-            <label id="run-confirm-wrap" class="check" hidden>
-              <input id="run-confirm" type="checkbox"> Entendo o impacto desta ação
-            </label>
-            <button type="submit">Executar</button>
-          </form>
-          <p id="panel-noactions" class="muted" hidden>Nenhuma ação disponível para você neste nó.</p>
-        </aside>
-      </div>
+        <div class="layout">
+          <section class="map-area">
+            <div class="map-tools">
+              <label class="search">
+                <span data-icon="search"></span>
+                <input id="map-search" type="search" placeholder="Buscar nó, grupo, distro..." aria-label="Buscar nós" autocomplete="off">
+                <kbd>/</kbd>
+              </label>
+              <button id="btn-clear-filter" type="button" class="btn btn-ghost" hidden>Limpar filtro</button>
+            </div>
+            <div id="map" class="map"></div>
+          </section>
 
-      <section class="card">
-        <div class="card-head">
-          <h2>Execuções</h2>
-          <button id="btn-refresh-runs" type="button" class="link">Atualizar</button>
+          <aside id="panel" class="panel">
+            <div id="panel-empty" class="empty">
+              <span class="empty-icon" data-icon="cursor"></span>
+              <p><strong>Selecione um nó</strong></p>
+              <p class="muted">Clique num nó do mapa para ver métricas, alertas e ações.</p>
+            </div>
+
+            <div id="panel-content" hidden>
+              <div class="panel-head">
+                <div id="panel-icon"></div>
+                <div class="panel-title">
+                  <h2 id="panel-title"></h2>
+                  <div id="panel-tags" class="tags"></div>
+                </div>
+                <button id="panel-close" type="button" class="icon-btn" aria-label="Fechar painel" title="Fechar (Esc)"><span data-icon="x"></span></button>
+              </div>
+              <p id="panel-status" class="status-banner"></p>
+              <div id="panel-health"></div>
+              <h3 class="subhead">Detalhes</h3>
+              <dl id="panel-details" class="details"></dl>
+
+              <form id="form-run" class="run-form" hidden>
+                <h3 class="subhead">Executar ação</h3>
+                <label>Ação <select id="run-action" name="action"></select></label>
+                <p id="run-action-desc" class="muted"></p>
+                <div id="run-params"></div>
+                <p id="run-risk" class="risk" hidden></p>
+                <label id="run-confirm-wrap" class="check" hidden>
+                  <input id="run-confirm" type="checkbox"> Entendo o impacto desta ação
+                </label>
+                <button type="submit" class="btn btn-primary btn-block"><span data-icon="play"></span>Executar</button>
+              </form>
+              <p id="panel-noactions" class="muted" hidden>Nenhuma ação disponível para você neste nó.</p>
+            </div>
+          </aside>
         </div>
-        <table class="table">
-          <thead><tr><th>Quando</th><th>Ação</th><th>Alvos</th><th>Quem</th><th>Status</th><th></th></tr></thead>
-          <tbody id="runs-body"></tbody>
-        </table>
       </section>
 
-      <section id="audit-section" class="card" hidden>
-        <div class="card-head">
-          <h2>Auditoria</h2>
-          <button id="btn-audit-reload" type="button" class="link">Recarregar</button>
+      <!-- Aba: execuções -->
+      <section id="tab-runs" class="tab" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>Execuções</h2>
+            <button id="btn-refresh-runs" type="button" class="btn btn-ghost"><span data-icon="refresh"></span>Atualizar</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Quando</th><th>Ação</th><th>Alvos</th><th>Quem</th><th>Status</th><th></th></tr></thead>
+              <tbody id="runs-body"></tbody>
+            </table>
+          </div>
+          <p id="runs-empty" class="empty-row muted" hidden>Nenhuma execução ainda.</p>
         </div>
-        <table class="table">
-          <thead><tr><th>#</th><th>Quando</th><th>Evento</th><th>Ator</th><th>Dados</th></tr></thead>
-          <tbody id="audit-body"></tbody>
-        </table>
-        <button id="btn-audit-more" type="button" hidden>Mais antigos</button>
+      </section>
+
+      <!-- Aba: auditoria (admin) -->
+      <section id="tab-audit" class="tab" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>Auditoria</h2>
+            <button id="btn-audit-reload" type="button" class="btn btn-ghost"><span data-icon="refresh"></span>Recarregar</button>
+          </div>
+          <p class="muted">Registro append-only encadeado por hash. Confira a integridade com <code>obsmap verify-audit</code>.</p>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>#</th><th>Quando</th><th>Evento</th><th>Ator</th><th>Dados</th></tr></thead>
+              <tbody id="audit-body"></tbody>
+            </table>
+          </div>
+          <button id="btn-audit-more" type="button" class="btn btn-ghost" hidden>Mais antigos</button>
+        </div>
       </section>
     </section>
   </main>
 
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
   <dialog id="dlg-run">
     <div class="dlg-head">
       <h2 id="dlg-title"></h2>
-      <button id="dlg-close" type="button" class="link">Fechar</button>
+      <button id="dlg-close" type="button" class="icon-btn" aria-label="Fechar"><span data-icon="x"></span></button>
     </div>
     <div id="dlg-body"></div>
   </dialog>
