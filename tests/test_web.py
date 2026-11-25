@@ -109,6 +109,8 @@ def test_login_leitor_e_flags_do_cookie(client: TestClient, state: AppState) -> 
     inv = client.get("/api/inventory").json()
     assert {n["group"] for n in inv["nodes"]} == {"web"}  # só o grupo permitido
     assert all("address" not in n for n in inv["nodes"])
+    assert all("credential" not in n for n in inv["nodes"])
+    assert all(n["credential_ok"] is True for n in inv["nodes"])  # linux-padrao configurada
 
 
 def test_login_falho_generico_e_rate_limit(client: TestClient, state: AppState) -> None:
@@ -245,3 +247,19 @@ def test_admin_auditoria_e_desativacao(client: TestClient, state: AppState) -> N
         f"/api/admin/users/{me.id}", json={"role": "reader"}, headers={"X-CSRF-Token": csrf}
     )
     assert r.status_code == 400
+
+
+def test_inventario_indica_no_sem_credencial(tmp_path: Path) -> None:
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        inventory_path=EXAMPLES / "inventory.yaml",
+        actions_path=EXAMPLES / "actions.yaml",
+        credentials_path=tmp_path / "nao-existe.yaml",
+    )
+    st = build_state(settings, runners={"linux": FakeRunner()})
+    st.users.create("leitor", SENHA, Role.READER, groups=["*"])
+    with TestClient(create_app(state=st), base_url="https://testserver") as c:
+        c.post("/api/auth/login", json={"username": "leitor", "password": SENHA})
+        nodes = c.get("/api/inventory").json()["nodes"]
+    st.db.close()
+    assert nodes and all(n["credential_ok"] is False for n in nodes)

@@ -32,7 +32,13 @@ def inventory(state: StateDep, auth: Reader) -> dict[str, Any]:
         for name, g in state.inventory.groups.items()
         if user.can_view_group(name)
     }
-    nodes = [n.public_view() for n in state.inventory.nodes if n.group in groups]
+    # `credential_ok` só diz se existe credencial no servidor (nunca qual nem onde): serve
+    # para a interface avisar antes que a execução falhe.
+    nodes = [
+        {**n.public_view(), "credential_ok": state.credentials.get(n.credential) is not None}
+        for n in state.inventory.nodes
+        if n.group in groups
+    ]
     return {"groups": groups, "nodes": nodes}
 
 

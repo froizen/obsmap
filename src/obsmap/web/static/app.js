@@ -602,6 +602,17 @@ function renderPanel() {
   select.replaceChildren(...available.map((a) => el("option", { value: a.id }, a.title)));
   if (available.some((a) => a.id === previous)) select.value = previous;
   form.hidden = false;
+  const nocred = $("#run-nocred");
+  nocred.hidden = node.credential_ok !== false;
+  nocred.replaceChildren(
+    icon("lock"),
+    el(
+      "span",
+      {},
+      "Este nó não tem credencial configurada no servidor: o pedido é registrado (e pode ser aprovado), ",
+      "mas a execução vai falhar. Configure em credentials.yaml (tutorial, seção C).",
+    ),
+  );
   renderActionFields();
 }
 
@@ -674,7 +685,7 @@ $("#form-run").addEventListener("submit", async (ev) => {
     });
     flash(
       run.status === "pending_approval"
-        ? `${action.title}: pedido criado, aguardando aprovação.`
+        ? `${action.title}: pedido criado. Outra pessoa com permissão precisa aprovar (quem pede não pode aprovar o próprio pedido).`
         : `${action.title} iniciada em ${node.name}.`,
       "ok",
     );
@@ -733,6 +744,11 @@ async function loadRuns() {
         buttons.push(btn("Aprovar", "btn-ok", () => runVerb(r.id, "approve")));
         buttons.push(btn("Rejeitar", "btn-danger", () => runVerb(r.id, "reject")));
       }
+      if (r.status === "pending_approval" && r.requester === me) {
+        buttons.unshift(
+          el("span", { class: "muted waiting", title: "Ações que exigem aprovação precisam de uma segunda pessoa, mesmo para admin." }, "aguardando outra pessoa aprovar"),
+        );
+      }
       if ((r.status === "running" || r.status === "pending_approval") && (r.requester === me || state.me.role === "admin")) {
         buttons.push(btn("Cancelar", "btn-danger", () => runVerb(r.id, "cancel")));
       }
@@ -766,6 +782,22 @@ async function openRun(id) {
       run.approver ? `, aprovado por ${run.approver}` : "",
     ),
   ];
+  if (run.status === "pending_approval") {
+    parts.push(
+      el(
+        "p",
+        { class: "risk risk-medium" },
+        icon("shield"),
+        el(
+          "span",
+          {},
+          run.requester === state.me.username
+            ? "Aguardando aprovação de outra pessoa. Quem pede não pode aprovar o próprio pedido, mesmo sendo admin."
+            : "Aguardando aprovação. Você pode aprovar ou rejeitar na lista de execuções.",
+        ),
+      ),
+    );
+  }
   if (Object.keys(run.params).length) {
     parts.push(el("p", {}, "Parâmetros: ", el("code", {}, JSON.stringify(run.params))));
   }
