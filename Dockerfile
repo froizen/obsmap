@@ -1,6 +1,6 @@
 # versão exata da base (atualizada pelo Dependabot, ver .github/dependabot.yml).
 # 3.12.16: correção de CVE crítica do 3.12.15, apontada pelo scan do workflow Imagem.
-FROM python:3.12.16-slim-trixie AS base
+FROM python:3.15.1-slim-trixie AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
