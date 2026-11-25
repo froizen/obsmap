@@ -160,22 +160,31 @@ No topo aparece **`ao vivo · prometheus+zabbix`**, e os seis nós aparecem **ve
 
 ### A7. Provocando problemas
 
-Use um **terceiro terminal**, ou cole as URLs no navegador. Cada fonte falsa tem seus próprios
-controles, então dá para ver a mesclagem:
+Abra um **terceiro terminal** na raiz do projeto. Cada fonte falsa tem seus próprios controles,
+então dá para ver a mesclagem. O `tools/fake_ctl.py` faz as chamadas e mostra o estado depois de
+cada uma:
 
 ```powershell
-# Pelo Prometheus (porta 9099)
-curl.exe http://127.0.0.1:9099/control/down/web-02     # web-02 VERMELHO (alerta InstanceDown)
-curl.exe http://127.0.0.1:9099/control/cpu/web-01/96   # web-01 AMARELO (alerta HighCPU)
+# Pelo Prometheus
+python tools/fake_ctl.py prometheus down web-02     # web-02 VERMELHO (alerta InstanceDown)
+python tools/fake_ctl.py prometheus cpu web-01 96   # web-01 AMARELO (alerta HighCPU)
 
-# Pelo Zabbix (porta 9098)
-curl.exe http://127.0.0.1:9098/control/down/db-01      # db-01 VERMELHO (trigger do agente Zabbix)
-curl.exe http://127.0.0.1:9098/control/disk/app-01/95  # app-01 AMARELO (trigger de disco)
+# Pelo Zabbix
+python tools/fake_ctl.py zabbix down db-01          # db-01 VERMELHO (trigger do agente Zabbix)
+python tools/fake_ctl.py zabbix disk app-01 95      # app-01 AMARELO (trigger de disco)
 
-# Voltar ao normal
-curl.exe http://127.0.0.1:9099/control/reset
-curl.exe http://127.0.0.1:9098/control/reset
+# Ver o estado e voltar ao normal
+python tools/fake_ctl.py ambos state
+python tools/fake_ctl.py ambos reset
 ```
+
+Também dá para abrir as URLs de controle direto no navegador, por exemplo
+`http://127.0.0.1:9099/control/down/web-02` (Prometheus) ou
+`http://127.0.0.1:9098/control/down/db-01` (Zabbix).
+
+> **Por que não `curl.exe`?** Em algumas máquinas corporativas, o antivírus ou EDR bloqueia o
+> `curl.exe`, e ele trava sem mensagem nenhuma, mesmo em `curl.exe --version`. O `fake_ctl.py`
+> usa só Python, que já está instalado.
 
 Em até ~5 s o mapa muda sozinho: o cartão pisca, aparece um aviso no canto
 (`web-02: ok → fora do ar`) e o resumo do topo é recalculado. No painel do nó, cada alerta
@@ -199,7 +208,7 @@ No modo local os nós não existem de verdade (IPs de documentação, sem creden
 execução passa por todas as regras e falha no fim com *"credencial não configurada"*. Para ver
 o comando rodar de fato, use a demo (parte B).
 
-1. Derrube o web-02: `curl.exe http://127.0.0.1:9099/control/down/web-02`.
+1. Derrube o web-02: `python tools/fake_ctl.py prometheus down web-02`.
 2. O cartão ganha o selo **runbook**. Clique nele: o painel do nó mostra **Runbook sugerido**,
    porque o runbook declara em `alerts` que resolve o `InstanceDown`. Para a trigger do Zabbix,
    ele usa o curinga `*Zabbix agent is not available*`.
@@ -233,8 +242,10 @@ Copy-Item data\audit.log.bak data\audit.log -Force
 
 ### A10. O painel observando a si mesmo
 
+Abra **http://127.0.0.1:9464/metrics** no navegador, ou, no terminal:
+
 ```powershell
-curl.exe http://127.0.0.1:9464/metrics
+(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9464/metrics).Content
 ```
 
 Procure por `obsmap_datasource_query_duration_seconds_count`, que mostra uma série por fonte,
@@ -378,6 +389,7 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
 | Sintoma | Causa provável |
 |---|---|
 | O topo mostra só `prometheus` (ou só `zabbix`) | O `serve` não leu o `obsmap.env`: ele não está na raiz, foi aberto em outra pasta ou a outra fonte está comentada. Rode `obsmap check-config` (linha `fonte de dados`) e reinicie o `serve`. Variável definida no terminal vence o arquivo: veja com `Get-ChildItem Env:OBSMAP*`. |
+| `curl.exe` trava e não volta nem com Ctrl+C rápido | Bloqueio do antivírus/EDR da máquina (trava até em `curl.exe --version`). Use `python tools/fake_ctl.py ...`, o navegador ou `Invoke-WebRequest`. |
 | `porta 9099 ocupada` / `porta 9098 ocupada` | Já existe um falso rodando (outro terminal). Feche-o com Ctrl+C. |
 | `erro no arquivo de configuração: linha N` | No `obsmap.env` só valem linhas `OBSMAP_...=valor` ou `OTEL_...=valor`, além de comentários com `#`. |
 | Todos os nós cinza com "sem fonte de dados configurada" | Nenhuma fonte definida: falta o `obsmap.env` (A2) ou as variáveis. |

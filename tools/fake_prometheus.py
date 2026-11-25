@@ -1,15 +1,15 @@
 """Prometheus FALSO para testar o mapa sem Docker (só biblioteca padrão).
 
 Responde /api/v1/query e /api/v1/alerts no formato do Prometheus, para as instâncias
-do inventário de exemplo. Controle o estado pelo navegador ou curl:
+do inventário de exemplo. Normalmente sobe junto com o Zabbix falso (tools/fake_sources.py).
+Controle o estado com tools/fake_ctl.py ou pelo navegador:
 
-    python tools/fake_prometheus.py                 # escuta em 127.0.0.1:9099
-    curl http://127.0.0.1:9099/control/down/web-02  # derruba (up=0 + alerta crítico)
-    curl http://127.0.0.1:9099/control/up/web-02    # volta
-    curl http://127.0.0.1:9099/control/cpu/web-01/96   # CPU alta (alerta warning)
-    curl http://127.0.0.1:9099/control/disk/db-01/93
-    curl http://127.0.0.1:9099/control/reset
-    curl http://127.0.0.1:9099/control/state
+    python tools/fake_prometheus.py                     # escuta em 127.0.0.1:9099
+    python tools/fake_ctl.py prometheus down web-02     # derruba (up=0 + alerta crítico)
+    python tools/fake_ctl.py prometheus up web-02       # volta
+    python tools/fake_ctl.py prometheus cpu web-01 96   # CPU alta (alerta warning)
+    python tools/fake_ctl.py prometheus reset
+    navegador: http://127.0.0.1:9099/control/down/web-02
 
 Não use em produção: é só uma ferramenta de desenvolvimento.
 """

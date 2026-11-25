@@ -5,12 +5,11 @@ para os nós do inventário de exemplo (o host técnico é o nome do nó). Aceit
 Bearer, mas exige que ele venha no cabeçalho. Controle o estado como no Prometheus falso:
 
     python tools/fake_zabbix.py                     # escuta em 127.0.0.1:9098
-    curl http://127.0.0.1:9098/control/down/web-02  # agente indisponível + trigger "high"
-    curl http://127.0.0.1:9098/control/up/web-02
-    curl http://127.0.0.1:9098/control/cpu/web-01/96
-    curl http://127.0.0.1:9098/control/disk/db-01/93
-    curl http://127.0.0.1:9098/control/reset
-    curl http://127.0.0.1:9098/control/state
+    python tools/fake_ctl.py zabbix down web-02     # agente indisponível + trigger "high"
+    python tools/fake_ctl.py zabbix up web-02
+    python tools/fake_ctl.py zabbix disk db-01 93
+    python tools/fake_ctl.py zabbix reset
+    navegador: http://127.0.0.1:9098/control/down/web-02
 
 Não use em produção: é só uma ferramenta de desenvolvimento.
 """

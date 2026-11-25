@@ -146,3 +146,25 @@ def test_check_datasource_sem_fonte(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OBSMAP_PROMETHEUS_URL", raising=False)
     monkeypatch.delenv("OBSMAP_ZABBIX_URL", raising=False)
     assert cli.main(["check-datasource"]) == 1
+
+
+def test_fake_ctl_controla_as_duas_fontes(
+    both: tuple[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """O controlador em Python (alternativa ao curl) derruba, mostra e reseta os falsos."""
+    ctl = _load("fake_ctl")
+    prom, zbx = both
+    monkeypatch.setattr(ctl, "URLS", {"prometheus": prom, "zabbix": zbx})
+    assert ctl.main(["zabbix", "down", "db-01"]) == 0
+    assert ctl.main(["prometheus", "cpu", "web-01", "96"]) == 0
+    out = capsys.readouterr().out
+    assert "zabbix: ok (down/db-01)" in out and "prometheus: ok (cpu/web-01/96)" in out
+    state = httpx.get(f"{zbx}/control/state").json()
+    assert state["db-01"]["up"] == 0
+    assert httpx.get(f"{prom}/control/state").json()["web-01:9100"]["cpu"] == 96
+    assert ctl.main(["ambos", "reset"]) == 0
+    assert httpx.get(f"{zbx}/control/state").json()["db-01"]["up"] == 1
+    assert ctl.main(["zabbix", "down", "nao-existe"]) == 1  # erro do falso, sem travar
+    assert "host desconhecido" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        ctl.main(["zabbix", "cpu", "web-01"])  # falta o valor

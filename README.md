@@ -114,7 +114,7 @@ src/obsmap/
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
 deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy
-tools/          fake_sources.py (Prometheus + Zabbix falsos), fake_prometheus.py, fake_zabbix.py
+tools/          fake_sources.py (Prometheus + Zabbix falsos) e fake_ctl.py (controle deles)
 docs/           tutorial, segurança, observabilidade
 ```
 

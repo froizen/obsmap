@@ -4,7 +4,8 @@
 
     Prometheus falso: http://127.0.0.1:9099   Zabbix falso: http://127.0.0.1:9098
 
-Controle (no navegador ou com curl.exe):
+Controle com `python tools/fake_ctl.py <prometheus|zabbix|ambos> <ação> [nó] [valor]`
+ou abrindo as URLs no navegador:
 
     http://127.0.0.1:9099/control/down/web-02       derruba web-02 no Prometheus
     http://127.0.0.1:9098/control/down/web-02       derruba web-02 no Zabbix
