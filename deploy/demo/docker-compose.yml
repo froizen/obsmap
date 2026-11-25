@@ -89,9 +89,13 @@ services:
       OBSMAP_BEHIND_PROXY: "true"
       OBSMAP_FORWARDED_ALLOW_IPS: 172.30.0.10   # apenas o Caddy pode dizer "isto veio por https"
     volumes:
-      - ./inventory.yaml:/config/inventory.yaml:ro
-      - ./actions.yaml:/config/actions.yaml:ro
-      - ./credentials.yaml:/config/credentials.yaml:ro
+      # create_host_path: false -> se o arquivo faltar, o compose falha com erro claro
+      # (o padrão seria criar uma pasta vazia no lugar e o painel cairia ao ler).
+      - {type: bind, source: ./inventory.yaml, target: /config/inventory.yaml, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ./actions.yaml, target: /config/actions.yaml, read_only: true, bind: {create_host_path: false}}
+      # nome .demo.yaml: o .gitignore bloqueia qualquer credentials.yaml (proteção contra
+      # commitar credencial real); este só aponta para a chave gerada no volume.
+      - {type: bind, source: ./credentials.demo.yaml, target: /config/credentials.yaml, read_only: true, bind: {create_host_path: false}}
       - demo-client-key:/keys:ro
       - painel-data:/data
     networks:
