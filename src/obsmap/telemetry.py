@@ -76,6 +76,11 @@ class Telemetry:
         self.runs = meter.create_counter(
             "obsmap.runs", unit="{run}", description="Execuções finalizadas, por ação e status"
         )
+        self.verifications = meter.create_counter(
+            "obsmap.run.verifications",
+            unit="{run}",
+            description="Verificações pós-runbook, por ação e resultado (passed/failed/...)",
+        )
         self.run_duration = meter.create_histogram(
             "obsmap.run.duration",
             unit="s",

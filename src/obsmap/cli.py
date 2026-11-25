@@ -103,6 +103,17 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     print(f"credenciais: {len(creds.credentials)}")
     if missing:
         print(f"aviso: credenciais referenciadas e não configuradas: {', '.join(missing)}")
+    names = {n.name for n in inv.nodes}
+    for a in cat.actions:
+        if a.targets is None:
+            continue
+        unknown = sorted(set(a.targets.groups) - set(inv.groups)) + sorted(
+            set(a.targets.nodes) - names
+        )
+        if unknown:
+            print(f"aviso: runbook {a.id} cita alvos fora do inventário: {', '.join(unknown)}")
+        if not any(a.allows(n) for n in inv.nodes):
+            print(f"aviso: runbook {a.id} não pode rodar em nenhum nó do inventário")
     return 0
 
 

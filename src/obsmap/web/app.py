@@ -69,6 +69,7 @@ def build_state(
         settings.health_interval_s,
         telemetry,
     )
+    manager.verifier = health.wait_for  # verificação pós-runbook reconsulta a fonte de dados
     return AppState(
         settings=settings,
         db=db,

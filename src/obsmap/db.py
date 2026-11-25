@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS runs (
     approver_id   INTEGER REFERENCES users(id),
     created_at    REAL NOT NULL,
     finished_at   REAL,
-    results_json  TEXT
+    results_json  TEXT,
+    verify_json   TEXT
 );
 CREATE INDEX IF NOT EXISTS runs_created ON runs(created_at);
 
@@ -96,6 +97,13 @@ class Database:
             self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.execute("PRAGMA journal_mode = WAL")
             self._conn.executescript(SCHEMA)
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """Migrações aditivas de bancos criados por versões anteriores."""
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(runs)")}
+        if "verify_json" not in cols:  # etapa 3: verificação pós-runbook
+            self._conn.execute("ALTER TABLE runs ADD COLUMN verify_json TEXT")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

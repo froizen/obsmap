@@ -1,5 +1,6 @@
 # Runbooks da DEMO. Os nós são containers sem systemd: o serviço node_exporter é
 # controlado pelo `demo-svc` (deploy/demo/node/demo-svc.sh), rodando como o usuário obsmap.
+# Campos `targets`, `alerts` e `verify`: veja examples/actions.yaml.
 
 actions:
   - id: uptime
@@ -7,24 +8,28 @@ actions:
     os: linux
     command: uptime
     risk: low
+    alerts: [HighCPU]
 
   - id: disk-usage
     title: Uso de disco
     os: linux
     command: df -h /
     risk: low
+    alerts: [DiskAlmostFull]
 
   - id: processes
     title: Processos
     os: linux
     command: ps -o pid,user,etime,args
     risk: low
+    alerts: [HighCPU, HighMemory]
 
   - id: exporter-status
     title: Status do node_exporter
     os: linux
     command: demo-svc status node_exporter
     risk: low
+    alerts: [InstanceDown]
 
   - id: exporter-log
     title: Log do node_exporter
@@ -46,6 +51,9 @@ actions:
     command: demo-svc restart node_exporter && demo-svc status node_exporter
     risk: medium
     timeout_s: 30
+    alerts: [InstanceDown]
+    # depois de reiniciar, o painel reconsulta o Prometheus até o nó ficar verde
+    verify: { expect: ok, timeout_s: 90 }
 
   - id: exporter-stop
     title: Parar node_exporter (simula falha)
@@ -53,3 +61,4 @@ actions:
     os: linux
     command: demo-svc stop node_exporter
     risk: high
+    targets: { groups: [web] }   # o "banco" da demo fica de fora

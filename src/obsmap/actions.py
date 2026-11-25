@@ -1,7 +1,12 @@
-"""Catálogo de ações pré-aprovadas (semente dos runbooks da etapa 3).
+"""Catálogo de runbooks (ações pré-aprovadas).
 
 O navegador nunca envia comando: envia o id da ação e os parâmetros. O servidor valida
 cada parâmetro contra o tipo declarado e monta o comando com quoting adequado ao SO.
+
+Além do comando, um runbook declara onde pode rodar (`targets`), quais alertas ele resolve
+(`alerts`, para o painel sugerir o runbook no nó em alerta) e como conferir o resultado
+(`verify`: depois de rodar, o servidor reconsulta a fonte de dados até o nó voltar ao estado
+esperado ou estourar o prazo).
 """
 
 from __future__ import annotations
@@ -15,8 +20,11 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from obsmap.inventory import Name, Node
+
 ActionId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
 ParamName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+AlertName = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 MAX_STRING_PARAM = 256
 # Aspas simples tipográficas, que o PowerShell trata como aspas simples.
 _PS_SINGLE_QUOTES = tuple(chr(c) for c in (0x2018, 0x2019, 0x201A, 0x201B))
@@ -71,6 +79,39 @@ class Param(_Strict):
         return value
 
 
+class Targets(_Strict):
+    """Onde o runbook pode rodar. Sem `targets` no YAML: em qualquer nó do SO certo."""
+
+    groups: list[Name] = Field(default_factory=list)
+    nodes: list[Name] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check(self) -> Targets:
+        if not self.groups and not self.nodes:
+            raise ValueError("targets precisa de 'groups' e/ou 'nodes'")
+        return self
+
+    def allows(self, node: Node) -> bool:
+        return node.group in self.groups or node.name in self.nodes
+
+
+# Estados de saúde aceitos na verificação. "ok" = verde; "up" = respondendo (não fora do ar
+# nem sem dados), útil quando o runbook resolve a queda mas a CPU pode seguir alta.
+VERIFY_ACCEPT: dict[str, frozenset[str]] = {
+    "ok": frozenset({"ok"}),
+    "up": frozenset({"ok", "warning", "critical"}),
+}
+
+
+class Verify(_Strict):
+    expect: Literal["ok", "up"] = "ok"
+    timeout_s: int = Field(default=60, ge=5, le=900)
+
+    @property
+    def accept(self) -> frozenset[str]:
+        return VERIFY_ACCEPT[self.expect]
+
+
 class Action(_Strict):
     id: ActionId
     title: str
@@ -81,6 +122,12 @@ class Action(_Strict):
     risk: Literal["low", "medium", "high"] = "low"
     requires_approval: bool | None = None
     timeout_s: int | None = Field(default=None, ge=1)
+    targets: Targets | None = None
+    alerts: list[AlertName] = Field(default_factory=list)
+    verify: Verify | None = None
+
+    def allows(self, node: Node) -> bool:
+        return node.os == self.os and (self.targets is None or self.targets.allows(node))
 
     @model_validator(mode="after")
     def _check(self) -> Action:
@@ -117,6 +164,9 @@ class Action(_Strict):
             "risk": self.risk,
             "needs_approval": self.needs_approval,
             "params": {k: v.model_dump(exclude_none=True) for k, v in self.params.items()},
+            "targets": self.targets.model_dump() if self.targets else None,
+            "alerts": self.alerts,
+            "verify": self.verify.model_dump() if self.verify else None,
         }
 
 

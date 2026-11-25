@@ -8,7 +8,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +23,11 @@ from obsmap.security.users import Role, User, UserStore
 from obsmap.telemetry import Telemetry
 
 log = logging.getLogger("obsmap.runs")
+
+# (nós, estados aceitos, prazo) -> (passou, status por nó), ou None sem fonte de dados.
+Verifier = Callable[
+    [list[str], frozenset[str], float], Awaitable[tuple[bool, dict[str, str]] | None]
+]
 
 
 class ExecError(Exception):
@@ -64,6 +69,9 @@ class ExecutionManager:
         self.limits = limits
         self.runners = runners
         self.telemetry = telemetry or Telemetry()
+        # Ligado depois de montar o HealthService (ver web/app.py). Sem ele, runbooks com
+        # `verify` terminam com verificação "unavailable".
+        self.verifier: Verifier | None = None
         self._global = asyncio.Semaphore(limits.global_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -88,6 +96,8 @@ class ExecutionManager:
                 raise ExecError(404, f"alvo fora do inventário: {name!r}")
             if node.os != action.os:
                 raise ExecError(400, f"ação {action.id} é para {action.os}; {name} é {node.os}")
+            if not action.allows(node):
+                raise ExecError(403, f"ação {action.id} não é permitida em {name}")
             if not user.can_execute(node.group, action.id):
                 raise ExecError(403, f"sem permissão para {action.id} em {name}")
             nodes.append(node)
@@ -205,7 +215,7 @@ class ExecutionManager:
                 else self._admin_cancel_pending(user, run_id)
             )
         task = self._tasks.get(run_id)
-        if row["status"] != "running" or task is None:
+        if row["status"] not in ("running", "verifying") or task is None:
             raise ExecError(409, "execução não está em andamento")
         task.cancel()
         self.audit.append("run.cancel_requested", user.username, {"run": run_id})
@@ -275,14 +285,71 @@ class ExecutionManager:
                 "user": requester.username,
             },
         )
-        self._finish(run_id, requester, status, results)
+        verify = prep.action.verify if status == "succeeded" else None
+        self._finish(run_id, requester, status, results, verifying=verify is not None)
+        if verify is not None:
+            await self._verify(run_id, requester, prep, verify.accept, verify.timeout_s)
+
+    async def _verify(
+        self,
+        run_id: str,
+        requester: User,
+        prep: Prepared,
+        accept: frozenset[str],
+        timeout_s: int,
+    ) -> None:
+        """Depois do runbook: o nó voltou ao estado esperado segundo a fonte de dados?"""
+        names = [n.name for n in prep.nodes]
+        started = time.monotonic()
+        nodes: dict[str, str] = {}
+        result = "unavailable"
+        with self.telemetry.tracer.start_as_current_span(
+            "run.verify", attributes={"obsmap.run.id": run_id}
+        ) as span:
+            try:
+                outcome = await self.verifier(names, accept, timeout_s) if self.verifier else None
+            except asyncio.CancelledError:
+                result = "cancelled"
+            except Exception as exc:  # fonte de dados com defeito não derruba a execução
+                span.record_exception(exc)
+                result = "error"
+            else:
+                if outcome is not None:
+                    passed, nodes = outcome
+                    result = "passed" if passed else "failed"
+            span.set_attribute("obsmap.verify.result", result)
+        verification = {
+            "result": result,
+            "expect": sorted(accept),
+            "nodes": nodes,
+            "elapsed_s": round(time.monotonic() - started, 1),
+            "timeout_s": timeout_s,
+        }
+        self.db.execute(
+            "UPDATE runs SET status = 'succeeded', verify_json = ? WHERE id = ?",
+            (json.dumps(verification), run_id),
+        )
+        self.telemetry.verifications.add(1, {"action": prep.action.id, "result": result})
+        self.audit.append("run.verified", requester.username, {"run": run_id, **verification})
+        log.info("verificação pós-runbook", extra={"run": run_id, "result": result})
 
     def _finish(
-        self, run_id: str, requester: User, status: str, results: list[TargetResult]
+        self,
+        run_id: str,
+        requester: User,
+        status: str,
+        results: list[TargetResult],
+        verifying: bool = False,
     ) -> None:
+        # Comandos já rodaram; com `verify`, a execução segue em "verifying" até a conferência.
         self.db.execute(
             "UPDATE runs SET status = ?, finished_at = ?, results_json = ? WHERE id = ?",
-            (status, time.time(), json.dumps([r.to_dict() for r in results]), run_id),
+            (
+                "verifying" if verifying else status,
+                time.time(),
+                json.dumps([r.to_dict() for r in results]),
+                run_id,
+            ),
         )
         # Saída não vai para a auditoria (pode conter segredo): só tamanho e hash.
         self.audit.append(
@@ -315,7 +382,15 @@ class ExecutionManager:
                 (time.time(), r["id"]),
             )
             self.audit.append("run.interrupted", None, {"run": r["id"]})
-        return len(rows)
+        # Comandos concluídos, verificação interrompida: a execução em si deu certo.
+        verifying = self.db.query("SELECT id FROM runs WHERE status = 'verifying'")
+        for r in verifying:
+            self.db.execute(
+                "UPDATE runs SET status = 'succeeded', verify_json = ? WHERE id = ?",
+                (json.dumps({"result": "interrupted"}), r["id"]),
+            )
+            self.audit.append("run.verified", None, {"run": r["id"], "result": "interrupted"})
+        return len(rows) + len(verifying)
 
     async def shutdown(self) -> None:
         tasks = list(self._tasks.values())
@@ -351,6 +426,7 @@ class ExecutionManager:
             "created_at": row["created_at"],
             "finished_at": row["finished_at"],
             "results": json.loads(row["results_json"]) if row["results_json"] else [],
+            "verification": json.loads(row["verify_json"]) if row["verify_json"] else None,
         }
 
     def get(self, user: User, run_id: str) -> dict[str, Any]:

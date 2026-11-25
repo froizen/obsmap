@@ -48,3 +48,18 @@ def test_serve_recusa_rede_sem_tls() -> None:
 def test_url_publica_http_recusada(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OBSMAP_PUBLIC_URL", "http://painel.exemplo")
     assert cli.main(["check-config"]) == 1
+
+
+def test_check_config_avisa_runbook_com_alvo_inexistente(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    actions = tmp_path / "actions.yaml"
+    actions.write_text(
+        "actions:\n  - {id: a, title: a, os: linux, command: x, targets: {groups: [nao-existe]}}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OBSMAP_ACTIONS", str(actions))
+    assert cli.main(["check-config"]) == 0
+    out = capsys.readouterr().out
+    assert "fora do inventário: nao-existe" in out
+    assert "não pode rodar em nenhum nó" in out

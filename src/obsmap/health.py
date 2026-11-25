@@ -153,6 +153,28 @@ class HealthService:
         if self.datasource is not None:
             await self.datasource.aclose()
 
+    async def wait_for(
+        self, names: list[str], accept: frozenset[str], timeout_s: float
+    ) -> tuple[bool, dict[str, str]] | None:
+        """Verificação pós-runbook: reconsulta a fonte até todos os nós estarem em `accept`.
+
+        Devolve (passou, status por nó) ou None se não há fonte de dados. Cada tentativa é
+        uma consulta nova (não o cache), e o intervalo entre elas respeita o da saúde.
+        """
+        if self.datasource is None:
+            return None
+        poll = max(1.0, min(float(self.interval_s), 5.0))
+        deadline = time.monotonic() + timeout_s
+        while True:
+            await self.refresh()
+            statuses: dict[str, str] = {n: self.node(n).status for n in names}
+            if all(s in accept for s in statuses.values()):
+                return True, statuses
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False, statuses
+            await asyncio.sleep(min(poll, remaining))
+
     # --- leitura -----------------------------------------------------------------------
 
     def is_stale(self, now: float | None = None) -> bool:

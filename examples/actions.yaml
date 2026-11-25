@@ -1,6 +1,12 @@
-# Catálogo de ações de EXEMPLO. Cada placeholder {x} precisa estar em `params`;
+# Catálogo de runbooks de EXEMPLO. Cada placeholder {x} precisa estar em `params`;
 # parâmetros string exigem `pattern` (allowlist). Risco `high` sempre exige aprovação
 # de uma segunda pessoa.
+#
+# Campos opcionais de runbook:
+#   targets:  onde pode rodar ({groups: [...], nodes: [...]}). Sem isso: qualquer nó do SO.
+#   alerts:   alertas que o runbook ajuda a resolver; o painel o sugere no nó em alerta.
+#   verify:   depois de rodar, o servidor reconsulta a fonte de dados até o nó ficar
+#             `ok` (verde) ou `up` (respondendo), ou até `timeout_s`.
 
 actions:
   - id: uptime
@@ -8,12 +14,14 @@ actions:
     os: linux
     command: uptime
     risk: low
+    alerts: [HighCPU]
 
   - id: disk-usage
     title: Uso de disco
     os: linux
     command: df -h -x tmpfs -x devtmpfs
     risk: low
+    alerts: [DiskAlmostFull]
 
   - id: service-status
     title: Status de serviço
@@ -32,6 +40,8 @@ actions:
     command: sudo -n systemctl restart {service}
     risk: high
     timeout_s: 120
+    alerts: [InstanceDown]
+    verify: { expect: up, timeout_s: 120 }
     params:
       service:
         type: enum
