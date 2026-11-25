@@ -166,6 +166,8 @@ function setTab(tab) {
   for (const t of ["map", "runs", "users", "audit"]) $(`#tab-${t}`).hidden = t !== tab;
   if (tab === "runs") loadRuns().catch(() => {});
   if (tab === "users") loadUsers().catch((e) => flash(e.message));
+  // ao abrir, mostra os eventos mais recentes (antes ficava a lista carregada no login)
+  if (tab === "audit") loadAudit(true).catch((e) => flash(e.message));
 }
 
 for (const b of $$(".nav-btn")) b.addEventListener("click", () => setTab(b.dataset.tab));
