@@ -90,7 +90,12 @@ jobs:
       - name: Logs em caso de falha
         if: failure()
         working-directory: deploy/demo
-        run: docker compose logs --no-color
+        run: |
+          docker compose ps -a
+          echo "--- healthcheck do painel (saída das últimas tentativas) ---"
+          docker inspect --format '{{json .State.Health}}' "$(docker compose ps -aq painel)" | python3 -m json.tool || true
+          echo "--- logs ---"
+          docker compose logs --no-color
       - name: Derruba
         if: always()
         working-directory: deploy/demo
