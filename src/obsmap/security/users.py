@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -38,6 +39,7 @@ class User:
     disabled: bool
     groups: frozenset[str] = field(default_factory=frozenset)
     actions: frozenset[str] = field(default_factory=frozenset)
+    self_enroll: bool = True  # pode cadastrar o TOTP no 1º login (senão, só por convite)
 
     def has_group(self, group: str) -> bool:
         return WILDCARD in self.groups or group in self.groups
@@ -68,21 +70,26 @@ class UserStore:
     def create(
         self,
         username: str,
-        password: str,
+        password: str | None,
         role: Role,
         groups: list[str] | None = None,
         actions: list[str] | None = None,
+        self_enroll: bool = True,
     ) -> User:
+        """`password=None`: conta sem senha utilizável, até alguém aceitar um convite."""
         username = username.lower()
         if not USERNAME_RE.match(username):
             raise UserError("nome de usuário inválido (a-z, 0-9, . _ -; 2 a 32 caracteres)")
-        pw_hash = passwords.hash_password(password)
+        pw_hash = passwords.hash_password(
+            password if password is not None else secrets.token_urlsafe(48)
+        )
         with self.db.tx() as c:
             if c.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
                 raise UserError("usuário já existe")
             cur = c.execute(
-                "INSERT INTO users (username, password_hash, role, created_at) VALUES (?,?,?,?)",
-                (username, pw_hash, role.value, time.time()),
+                "INSERT INTO users (username, password_hash, role, created_at, self_enroll) "
+                "VALUES (?,?,?,?,?)",
+                (username, pw_hash, role.value, time.time(), int(self_enroll)),
             )
             user_id = int(cur.lastrowid or 0)
         self.set_grants(user_id, groups or [], actions or [])
@@ -111,6 +118,7 @@ class UserStore:
             disabled=bool(r["disabled"]),
             groups=frozenset(g["value"] for g in grants if g["kind"] == "group"),
             actions=frozenset(g["value"] for g in grants if g["kind"] == "action"),
+            self_enroll=bool(r["self_enroll"]),
         )
 
     def get(self, user_id: int) -> User | None:
@@ -142,6 +150,9 @@ class UserStore:
 
     def set_role(self, user_id: int, role: Role) -> None:
         self.db.execute("UPDATE users SET role = ? WHERE id = ?", (role.value, user_id))
+
+    def set_self_enroll(self, user_id: int, allowed: bool) -> None:
+        self.db.execute("UPDATE users SET self_enroll = ? WHERE id = ?", (int(allowed), user_id))
 
     def set_disabled(self, user_id: int, disabled: bool) -> None:
         self.db.execute("UPDATE users SET disabled = ? WHERE id = ?", (int(disabled), user_id))

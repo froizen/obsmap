@@ -7,6 +7,7 @@ import asyncio
 import getpass
 import os
 import sys
+import time
 from collections.abc import Sequence
 
 from obsmap.actions import load_catalog
@@ -65,6 +66,30 @@ def cmd_reset_totp(args: argparse.Namespace) -> int:
     SessionStore(db, 0, 0).revoke_all(user.id)
     AuditLog(settings.audit_path, db).append("admin.totp_reset", "cli", {"user": user.username})
     print(f"TOTP de {user.username} resetado; sessões revogadas")
+    return 0
+
+
+def cmd_invite(args: argparse.Namespace) -> int:
+    """Gera um link de convite (a pessoa define senha e MFA por ele). Reseta o acesso atual."""
+    from obsmap.security.invites import InviteStore
+
+    settings = load_settings()
+    db = Database(settings.db_path)
+    users = UserStore(db)
+    user = users.get_by_username(args.username)
+    if user is None:
+        print("usuário não encontrado", file=sys.stderr)
+        return 1
+    users.reset_totp(user.id)
+    users.set_self_enroll(user.id, False)
+    SessionStore(db, 0, 0).revoke_all(user.id)
+    token, expires = InviteStore(db).create(user.id, "cli")
+    AuditLog(settings.audit_path, db).append(
+        "admin.invite_created", "cli", {"user": user.username, "expires_at": expires}
+    )
+    hours = round((expires - time.time()) / 3600)
+    print(f"convite para {user.username} (vale {hours} h, uso único; sessões revogadas):")
+    print(f"{settings.public_url.rstrip('/')}/#convite={token}")
     return 0
 
 
@@ -245,6 +270,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.set_defaults(func=cmd_reset_totp)
 
     sub.add_parser("list-users").set_defaults(func=cmd_list_users)
+
+    i = sub.add_parser(
+        "invite", help="gera link de convite de uso único (a pessoa define senha e MFA)"
+    )
+    i.add_argument("username")
+    i.set_defaults(func=cmd_invite)
 
     v = sub.add_parser("verify-audit", help="confere a cadeia de hash da auditoria")
     v.add_argument("--file", type=_path, default=None)

@@ -20,8 +20,23 @@ CREATE TABLE IF NOT EXISTS users (
     totp_enabled    INTEGER NOT NULL DEFAULT 0,
     totp_last_step  INTEGER NOT NULL DEFAULT 0,
     disabled        INTEGER NOT NULL DEFAULT 0,
-    created_at      REAL NOT NULL
+    created_at      REAL NOT NULL,
+    -- 1 = pode cadastrar o TOTP no primeiro login com senha (contas criadas no terminal).
+    -- 0 = só pelo link de convite (contas criadas/resetadas pela interface).
+    self_enroll     INTEGER NOT NULL DEFAULT 1
 );
+
+-- Convites de uso único (só o SHA-256 do token fica guardado).
+CREATE TABLE IF NOT EXISTS invites (
+    token_hash   TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_by   TEXT NOT NULL,
+    created_at   REAL NOT NULL,
+    expires_at   REAL NOT NULL,
+    used_at      REAL,
+    totp_secret  TEXT
+);
+CREATE INDEX IF NOT EXISTS invites_user ON invites(user_id);
 
 -- Permissões por grupo de servidores e por ação. '*' = todos.
 CREATE TABLE IF NOT EXISTS grants (
@@ -104,6 +119,11 @@ class Database:
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(runs)")}
         if "verify_json" not in cols:  # etapa 3: verificação pós-runbook
             self._conn.execute("ALTER TABLE runs ADD COLUMN verify_json TEXT")
+        user_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(users)")}
+        if "self_enroll" not in user_cols:  # convites de uso único
+            self._conn.execute(
+                "ALTER TABLE users ADD COLUMN self_enroll INTEGER NOT NULL DEFAULT 1"
+            )
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

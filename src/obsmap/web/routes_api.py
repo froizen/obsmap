@@ -11,6 +11,7 @@ from obsmap.executor.manager import ExecError
 from obsmap.security.passwords import WeakPasswordError
 from obsmap.security.users import Role, User, UserError
 from obsmap.web.deps import Admin, Operator, Reader, StateDep
+from obsmap.web.state import AppState
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -127,7 +128,7 @@ def audit(
 # --- administração ------------------------------------------------------------------
 
 
-def _user_view(u: User) -> dict[str, Any]:
+def _user_view(u: User, state: AppState | None = None) -> dict[str, Any]:
     return {
         "id": u.id,
         "username": u.username,
@@ -136,13 +137,28 @@ def _user_view(u: User) -> dict[str, Any]:
         "disabled": u.disabled,
         "groups": sorted(u.groups),
         "actions": sorted(u.actions),
+        "self_enroll": u.self_enroll,
+        "invite_until": state.invites.pending_until(u.id) if state else None,
     }
 
 
+def _invite(state: AppState, user: User, admin: User) -> dict[str, Any]:
+    """Novo convite: só por ele a pessoa (re)define senha e MFA. Derruba sessões abertas."""
+    state.users.set_self_enroll(user.id, False)
+    token, expires = state.invites.create(user.id, admin.username)
+    state.audit.append(
+        "admin.invite_created", admin.username, {"user": user.username, "expires_at": expires}
+    )
+    # O token vai no fragmento (#): o navegador não o envia ao servidor nem em Referer.
+    url = f"{state.settings.public_url.rstrip('/')}/#convite={token}"
+    return {"url": url, "expires_at": expires}
+
+
 class NewUser(BaseModel):
+    """Sem senha: a pessoa define a própria senha (e o MFA) pelo link de convite."""
+
     model_config = ConfigDict(extra="forbid")
     username: Name
-    password: Annotated[str, StringConstraints(max_length=1024)]
     role: Role
     groups: list[Name] = Field(default_factory=list)
     actions: list[Name] = Field(default_factory=list)
@@ -165,19 +181,33 @@ def _target_user(state: StateDep, user_id: int) -> User:
 
 @router.get("/admin/users")
 def admin_users(state: StateDep, auth: Admin) -> list[dict[str, Any]]:
-    return [_user_view(u) for u in state.users.list()]
+    return [_user_view(u, state) for u in state.users.list()]
 
 
 @router.post("/admin/users", status_code=201)
 def admin_create_user(body: NewUser, state: StateDep, auth: Admin) -> dict[str, Any]:
     try:
         user = state.users.create(
-            body.username, body.password, body.role, body.groups, body.actions
+            body.username, None, body.role, body.groups, body.actions, self_enroll=False
         )
     except (UserError, WeakPasswordError) as exc:
         raise HTTPException(400, str(exc)) from None
     state.audit.append("admin.user_created", auth.user.username, {"user": _user_view(user)})
-    return _user_view(user)
+    invite = _invite(state, user, auth.user)
+    return {**_user_view(user, state), "invite": invite}
+
+
+@router.post("/admin/users/{user_id}/invite")
+def admin_invite(user_id: int, state: StateDep, auth: Admin) -> dict[str, Any]:
+    """Resetar acesso: zera o MFA, derruba as sessões e gera um convite novo. A senha atual
+    continua valendo até o convite ser usado, mas sem MFA a conta não entra (exceto leitor)."""
+    user = _target_user(state, user_id)
+    if user.id == auth.user.id:
+        raise HTTPException(400, "não é possível resetar o próprio acesso")
+    state.users.reset_totp(user.id)
+    state.sessions.revoke_all(user.id)
+    invite = _invite(state, user, auth.user)
+    return {**_user_view(_target_user(state, user.id), state), "invite": invite}
 
 
 @router.patch("/admin/users/{user_id}")
@@ -206,16 +236,16 @@ def admin_update_user(
         auth.user.username,
         {"user": user.username, "changes": body.model_dump(exclude_none=True, mode="json")},
     )
-    return _user_view(updated)
+    return _user_view(updated, state)
 
 
 @router.post("/admin/users/{user_id}/reset-totp")
 def admin_reset_totp(user_id: int, state: StateDep, auth: Admin) -> dict[str, Any]:
-    user = _target_user(state, user_id)
-    state.users.reset_totp(user.id)
-    state.sessions.revoke_all(user.id)
-    state.audit.append("admin.totp_reset", auth.user.username, {"user": user.username})
-    return _user_view(_target_user(state, user.id))
+    """Compatibilidade: igual a /invite (reset sem convite reabriria o cadastro por senha)."""
+    state.audit.append(
+        "admin.totp_reset", auth.user.username, {"user": _target_user(state, user_id).username}
+    )
+    return admin_invite(user_id, state, auth)
 
 
 @router.post("/admin/users/{user_id}/revoke-sessions")

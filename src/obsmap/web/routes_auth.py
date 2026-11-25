@@ -35,7 +35,8 @@ def _set_cookie(response: Response, token: str) -> None:
 
 def _session_view(user: User, session: Session) -> dict[str, Any]:
     if user.role.requires_mfa and not session.mfa_ok:
-        next_step = "totp" if user.totp_enabled else "enroll"
+        # sem TOTP: conta criada/resetada pela interface só cadastra pelo link de convite
+        next_step = "totp" if user.totp_enabled else ("enroll" if user.self_enroll else "invite")
     else:
         next_step = None
     return {
@@ -123,6 +124,8 @@ def totp_setup(state: StateDep, auth: AnySession) -> dict[str, str]:
     _, enabled, _ = state.users.totp_state(auth.user.id)
     if enabled:
         raise HTTPException(409, "TOTP já cadastrado; peça reset a um admin")
+    if not auth.user.self_enroll:
+        raise HTTPException(403, "o MFA desta conta é cadastrado pelo link de convite")
     secret = totp.new_secret()
     state.users.set_pending_totp(auth.user.id, secret)
     return {"secret": secret, "uri": totp.provisioning_uri(secret, auth.user.username)}
@@ -135,6 +138,8 @@ def totp_confirm(
     secret, enabled, last = state.users.totp_state(auth.user.id)
     if enabled or secret is None:
         raise HTTPException(409, "nenhum cadastro de TOTP pendente")
+    if not auth.user.self_enroll:
+        raise HTTPException(403, "o MFA desta conta é cadastrado pelo link de convite")
     step = _verify_code(state, auth, client_ip(request), body.code, secret, last)
     state.users.enable_totp(auth.user.id, step)
     return _complete_mfa(state, auth, request, response, "auth.totp_enrolled")

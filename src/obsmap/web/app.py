@@ -24,11 +24,12 @@ from obsmap.executor.ssh import HostKeyStore, SSHRunner
 from obsmap.executor.winrm import WinRMRunner
 from obsmap.health import HealthService
 from obsmap.inventory import load_inventory
+from obsmap.security.invites import InviteStore
 from obsmap.security.ratelimit import LoginLimiter
 from obsmap.security.sessions import SessionStore
 from obsmap.security.users import UserStore
 from obsmap.telemetry import Telemetry, setup_logging
-from obsmap.web import routes_api, routes_auth
+from obsmap.web import routes_api, routes_auth, routes_invite
 from obsmap.web.middleware import (
     HTTPSOnlyMiddleware,
     SecurityHeadersMiddleware,
@@ -91,6 +92,7 @@ def build_state(
         manager=manager,
         health=health,
         telemetry=telemetry,
+        invites=InviteStore(db),
     )
 
 
@@ -142,6 +144,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
     # último adicionado = primeiro a rodar: a telemetria mede inclusive as recusas de HTTPS
     app.add_middleware(TelemetryMiddleware, telemetry=state.telemetry)
     app.include_router(routes_auth.router)
+    app.include_router(routes_invite.router)
     app.include_router(routes_api.router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
