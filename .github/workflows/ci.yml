@@ -100,3 +100,49 @@ jobs:
         if: always()
         working-directory: deploy/demo
         run: docker compose down -v
+
+  demo-zabbix:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - zabbix: alpine-7.0.32   # LTS, padrão da demo
+            experimental: false
+          - zabbix: alpine-8.0.0    # versão nova: avisa cedo se a API mudou
+            experimental: true
+    continue-on-error: ${{ matrix.experimental }}
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.zabbix.yml
+      ZABBIX_TAG: ${{ matrix.zabbix }}
+    defaults:
+      run:
+        working-directory: deploy/demo
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose config
+        run: docker compose config --quiet
+      - name: Sobe a demo com Zabbix
+        run: |
+          docker compose up -d --build --wait --wait-timeout 300
+          docker compose logs --no-color zabbix-setup
+      - name: O painel lê o Zabbix (HTTPS, token só leitura) e os 3 nós aparecem no ar
+        run: |
+          docker compose exec -T painel python - zabbix up web-01 web-02 db-01 < check_zabbix.py
+          docker compose exec -T painel python - mescla up web-01 web-02 db-01 < check_zabbix.py
+      - name: Agente Zabbix cai e volta (runbook por SSH)
+        run: |
+          docker compose exec -T painel python - stop:zabbix_agent web-02 < check_ssh.py
+          docker compose exec -T painel python - zabbix down web-02 < check_zabbix.py
+          # Prometheus ainda vê o nó, mas a mescla usa o pior caso: fica vermelho
+          docker compose exec -T painel python - mescla down web-02 < check_zabbix.py
+          docker compose exec -T painel python - restart:zabbix_agent web-02 < check_ssh.py
+          docker compose exec -T painel python - zabbix up web-02 < check_zabbix.py
+      - name: Logs em caso de falha
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+      - name: Derruba
+        if: always()
+        run: docker compose down -v

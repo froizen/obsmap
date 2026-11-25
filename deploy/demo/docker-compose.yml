@@ -9,6 +9,8 @@
 #   docker compose exec -u obsmap web-02 demo-svc stop node_exporter   # web-02 fica vermelho
 #   no painel: web-02 -> "Reiniciar node_exporter" -> Executar         # volta a verde
 #
+# Com Zabbix também: some docker-compose.zabbix.yml (instruções no início daquele arquivo).
+#
 # As chaves SSH são geradas pelo serviço `keygen` em volumes (nada vai para o git).
 # Portas publicadas só em 127.0.0.1. O painel não é publicado: só o Caddy fala com ele.
 

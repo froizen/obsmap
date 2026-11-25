@@ -26,7 +26,9 @@ conecta em servidores de terceiros.
 | ![Diálogo de confirmação do runbook](docs/img/confirmar.png) | ![Lista de execuções com aprovação pendente e "voltou a verde"](docs/img/execucoes.png) |
 
 Para ver o fluxo rodando de verdade: [demo com Docker Compose](docs/tutorial.md#b-demo-com-docker-compose)
-(nós Alpine com SSH e `node_exporter` reais). O roteiro do vídeo de 2 minutos está em
+(nós Alpine com SSH e `node_exporter` reais). Com um arquivo a mais, a demo sobe também um
+[Zabbix completo](docs/tutorial.md#demo-com-zabbix-prometheus--zabbix-juntos), com agente nos nós
+e o painel lendo as duas fontes. O roteiro do vídeo de 2 minutos está em
 [docs/roteiro-video.md](docs/roteiro-video.md).
 
 ## Por que segurança é o centro do projeto
@@ -157,7 +159,9 @@ pre-commit install
 
 O CI roda lint, mypy, testes e `pip-audit`, confere que a imagem roda como não-root e **sobe a
 demo inteira**: verifica que o Prometheus coleta os nós e o painel, que o SSH com TOFU funciona e
-que derrubar e reiniciar o coletor de um nó muda o `up` de 1 para 0 e de volta.
+que derrubar e reiniciar o coletor de um nó muda o `up` de 1 para 0 e de volta. Outro job sobe a
+demo com Zabbix 7.0 e 8.0 e faz o mesmo com o agente Zabbix, lendo pela API com o token só
+leitura.
 
 ## Estrutura
 
@@ -172,7 +176,8 @@ src/obsmap/
   executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, verificação)
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
-deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy
+deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy;
+                docker-compose.zabbix.yml soma Zabbix (server, web, postgres) e agente nos nós
 tools/          fake_sources.py (Prometheus + Zabbix falsos) e fake_ctl.py (controle deles)
 docs/           tutorial, segurança, observabilidade, roteiro do vídeo
 ```
@@ -181,6 +186,6 @@ docs/           tutorial, segurança, observabilidade, roteiro do vídeo
 
 - Execução em um nó por vez pela interface (a API já aceita vários alvos, com limite).
 - Atualização do mapa por polling; SSE ou push do Alertmanager ficaria mais rápido.
-- O Zabbix foi testado contra um servidor falso que segue a API; falta validar contra um Zabbix
-  real (versão 7/8).
+- O Zabbix é testado no CI contra o Zabbix real da demo (7.0 LTS e 8.0); ainda falta rodar
+  contra uma instalação de produção, com templates e permissões de verdade.
 - Outras limitações e o que já tem mitigação: [docs/seguranca.md](docs/seguranca.md#limitações-conhecidas-para-resolver-depois).

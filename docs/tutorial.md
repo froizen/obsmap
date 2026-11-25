@@ -353,6 +353,53 @@ No Prometheus, as regras de SLO do painel já estão gravadas. Experimente as co
 
 Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down -v` (apaga tudo).
 
+### Demo com Zabbix (Prometheus + Zabbix juntos)
+
+Um arquivo extra soma à demo um Zabbix completo (Postgres, server e web) e um agente Zabbix em
+cada nó. O painel passa a ler as duas fontes, mescladas por nó. É mais pesado: conte com cerca
+de 1,5 GB de RAM a mais e de 1 a 2 minutos na primeira subida.
+
+```bash
+cd deploy/demo
+docker compose down                   # se a demo simples estiver no ar
+export COMPOSE_FILE=docker-compose.yml:docker-compose.zabbix.yml   # PowerShell: $env:COMPOSE_FILE="docker-compose.yml;docker-compose.zabbix.yml"
+docker compose up -d --build
+docker compose logs zabbix-setup      # deve terminar com "zabbix-setup: pronto"
+```
+
+Com `COMPOSE_FILE` definido, todos os comandos `docker compose` deste terminal usam os dois
+arquivos. Para outra versão do Zabbix, defina `ZABBIX_TAG` antes do `up`, por exemplo
+`ZABBIX_TAG=alpine-8.0.0` (o padrão é a 7.0 LTS).
+
+O que o serviço `zabbix-setup` faz sozinho, pela API do Zabbix:
+- troca a senha padrão do `Admin` por uma aleatória;
+- cria os hosts `web-01`, `web-02` e `db-01` com o template oficial *Linux by Zabbix agent*;
+- cria o usuário `obsmap-api`, **só leitura** e só no grupo da demo, e gera o token que o painel
+  usa. O painel nunca usa a conta Admin.
+
+O painel fala com o Zabbix por **HTTPS**. O `keygen` gera uma CA só da demo, assina o
+certificado do `zabbix-web` e descarta a chave da CA. O painel confia só nessa CA
+(`OBSMAP_ZABBIX_CA_FILE`).
+
+- **Painel:** https://localhost:8443. O indicador no topo mostra `prometheus+zabbix`.
+- **Zabbix:** https://localhost:8444, usuário `Admin`. A senha está em
+  `docker compose run --rm --no-deps --entrypoint cat zabbix-setup /admin/password`.
+
+**Incidente pelo lado do Zabbix:**
+
+```bash
+docker compose exec -u obsmap web-02 demo-svc stop zabbix_agent
+```
+
+- Em cerca de 20 a 40 s, o Zabbix marca o agente como indisponível e o web-02 fica **vermelho**.
+  O Prometheus ainda vê o nó, mas a mescla usa o pior caso.
+- Em 1 a 2 minutos, o trigger *Zabbix agent is not available* aparece nos alertas do nó, com o
+  runbook sugerido **Reiniciar agente Zabbix**. Execute e acompanhe o **verificando → voltou a
+  verde**.
+
+Para encerrar: `docker compose down -v` (com o `COMPOSE_FILE` ainda definido, para derrubar
+também os serviços do Zabbix).
+
 ---
 
 ## C. Na sua infraestrutura

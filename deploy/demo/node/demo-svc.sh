@@ -1,18 +1,24 @@
 #!/bin/sh
 # Mini gerenciador de serviço da demo (containers não têm systemd).
-#   demo-svc start|stop|restart|status node_exporter
+#   demo-svc start|stop|restart|status node_exporter|zabbix_agent
 # Roda como o usuário obsmap: é o que os runbooks da demo chamam via SSH.
 set -eu
 
 action="${1:-}"
 svc="${2:-}"
-if [ "$svc" != "node_exporter" ]; then
-  echo "demo-svc: serviço desconhecido: '$svc' (só node_exporter)" >&2
-  exit 2
-fi
+case "$svc" in
+  node_exporter) cmd="/usr/local/bin/node_exporter --web.listen-address=:9100" ;;
+  zabbix_agent) cmd="/usr/sbin/zabbix_agentd -f -c /etc/zabbix/demo-agent.conf" ;;
+  *)
+    echo "demo-svc: serviço desconhecido: '$svc' (node_exporter ou zabbix_agent)" >&2
+    exit 2
+    ;;
+esac
 
-pidfile=/tmp/node_exporter.pid
-logfile=/tmp/node_exporter.log
+# pid do processo que o demo-svc iniciou (o agente Zabbix tem o próprio PidFile, à parte)
+pidfile="/tmp/demo-$svc.pid"
+# saída do processo; o agente Zabbix escreve o log dele em /tmp/zabbix_agentd.log
+outfile="/tmp/$svc.log"
 
 running() {
   [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null
@@ -20,24 +26,25 @@ running() {
 
 start() {
   if running; then
-    echo "node_exporter já está rodando (pid $(cat "$pidfile"))"
+    echo "$svc já está rodando (pid $(cat "$pidfile"))"
     return 0
   fi
-  nohup /usr/local/bin/node_exporter --web.listen-address=:9100 </dev/null >"$logfile" 2>&1 &
+  # shellcheck disable=SC2086  # $cmd tem binário + argumentos fixos
+  nohup $cmd </dev/null >"$outfile" 2>&1 &
   echo $! >"$pidfile"
   sleep 1
   if running; then
-    echo "node_exporter iniciado (pid $(cat "$pidfile"))"
+    echo "$svc iniciado (pid $(cat "$pidfile"))"
   else
-    echo "node_exporter não subiu; últimas linhas do log:" >&2
-    tail -n 20 "$logfile" >&2
+    echo "$svc não subiu; últimas linhas do log:" >&2
+    tail -n 20 "$outfile" /tmp/zabbix_agentd.log 2>/dev/null >&2 || true
     return 1
   fi
 }
 
 stop() {
   if ! running; then
-    echo "node_exporter não estava rodando"
+    echo "$svc não estava rodando"
     rm -f "$pidfile"
     return 0
   fi
@@ -49,7 +56,7 @@ stop() {
     i=$((i + 1))
   done
   rm -f "$pidfile"
-  echo "node_exporter parado"
+  echo "$svc parado"
 }
 
 case "$action" in
@@ -58,14 +65,14 @@ case "$action" in
   restart) stop; start ;;
   status)
     if running; then
-      echo "node_exporter: rodando (pid $(cat "$pidfile"))"
+      echo "$svc: rodando (pid $(cat "$pidfile"))"
     else
-      echo "node_exporter: parado"
+      echo "$svc: parado"
       exit 3
     fi
     ;;
   *)
-    echo "uso: demo-svc start|stop|restart|status node_exporter" >&2
+    echo "uso: demo-svc start|stop|restart|status node_exporter|zabbix_agent" >&2
     exit 2
     ;;
 esac

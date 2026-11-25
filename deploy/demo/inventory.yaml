@@ -1,4 +1,5 @@
-# Inventário da DEMO (docker compose). `instance` precisa bater com o alvo no Prometheus.
+# Inventário da DEMO (docker compose). `instance` precisa bater com o alvo no Prometheus e
+# `zabbix_host` com o host criado pelo zabbix-setup (demo com Zabbix).
 # Os nós são containers Alpine com sshd (deploy/demo/node); a chave vem do serviço keygen.
 groups:
   web:
@@ -15,7 +16,7 @@ nodes:
     credential: demo-ssh
     distro: alpine
     description: Alpine com node_exporter e SSH
-    labels: { instance: "web-01:9100" }
+    labels: { instance: "web-01:9100", zabbix_host: web-01 }
 
   - name: web-02
     group: web
@@ -25,7 +26,7 @@ nodes:
     credential: demo-ssh
     distro: alpine
     description: Alpine com node_exporter e SSH
-    labels: { instance: "web-02:9100" }
+    labels: { instance: "web-02:9100", zabbix_host: web-02 }
 
   - name: db-01
     group: db
@@ -35,4 +36,4 @@ nodes:
     credential: demo-ssh
     distro: alpine
     description: Alpine com node_exporter e SSH
-    labels: { instance: "db-01:9100" }
+    labels: { instance: "db-01:9100", zabbix_host: db-01 }

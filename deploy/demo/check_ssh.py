@@ -4,6 +4,7 @@ Roda DENTRO do container do painel, com o mesmo executor (SSHRunner + TOFU) e a 
 credencial que o painel usa. O registro de chaves de host vai para um banco temporário.
 
     docker compose exec -T painel python - stop web-02 < check_ssh.py
+    docker compose exec -T painel python - stop:zabbix_agent web-02 < check_ssh.py
 """
 
 import asyncio
@@ -21,9 +22,10 @@ async def main(argv: list[str]) -> int:
     inventory = load_inventory(Path("/config/inventory.yaml"))
     creds = load_credentials(Path("/config/credentials.yaml"))
     runner = SSHRunner(HostKeyStore(Database(Path(tempfile.mkdtemp()) / "check.db")))
-    if argv:  # ex.: stop web-02  /  restart web-02
-        verb, names = argv[0], argv[1:]
-        command = f"demo-svc {verb} node_exporter"
+    if argv:  # ex.: stop web-02  /  restart web-02  /  stop:zabbix_agent web-02
+        verb, _, svc = argv[0].partition(":")
+        names = argv[1:]
+        command = f"demo-svc {verb} {svc or 'node_exporter'}"
     else:
         names, command = [n.name for n in inventory.nodes], "demo-svc status node_exporter"
     ok = True

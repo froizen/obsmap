@@ -62,3 +62,16 @@ actions:
     command: demo-svc stop node_exporter
     risk: high
     targets: { groups: [web] }   # o "banco" da demo fica de fora
+
+  # Só faz sentido na demo com Zabbix (docker-compose.zabbix.yml): o agente roda nos nós.
+  - id: zabbix-agent-restart
+    title: Reiniciar agente Zabbix
+    description: Runbook do alerta de agente Zabbix indisponível. Reinicia o agente no nó.
+    os: linux
+    command: demo-svc restart zabbix_agent && demo-svc status zabbix_agent
+    risk: medium
+    timeout_s: 30
+    # o nome do trigger muda entre versões do template; o curinga cobre todas
+    alerts: ["*Zabbix agent is not available*"]
+    # o Zabbix checa de novo o agente em segundos, mas o trigger de "sem dados" demora mais a fechar
+    verify: { expect: up, timeout_s: 180 }

@@ -68,6 +68,11 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   `SETGID`, `SYS_CHROOT`, `CHOWN`). As chaves são geradas no primeiro `up` em volumes, com a
   chave privada do painel em modo 0600 e dona do UID do painel. Elas nunca entram no
   repositório. As chaves de host são fixas por nó, então recriar um container não quebra o TOFU.
+- Demo com Zabbix (`docker-compose.zabbix.yml`): o painel fala com a API por HTTPS, validando o
+  certificado contra uma CA da demo cuja chave é descartada logo após assinar. O token é de um
+  usuário só leitura, restrito ao grupo de hosts da demo, gravado em 0600 com dono do UID do
+  painel. A senha padrão do `Admin` é trocada no primeiro `up` e fica num volume que só o
+  `zabbix-setup` monta. O Postgres fica numa rede `internal` só do Zabbix.
 
 ## CSRF
 

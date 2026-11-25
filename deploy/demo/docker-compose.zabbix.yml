@@ -1,0 +1,143 @@
+# Demo com Zabbix: soma ao docker-compose.yml um Zabbix completo (Postgres + server + web),
+# agente Zabbix nos nós e o painel lendo Prometheus e Zabbix ao mesmo tempo, mesclados por nó.
+#
+#   cd deploy/demo
+#   docker compose -f docker-compose.yml -f docker-compose.zabbix.yml up -d --build
+#
+# Versão do Zabbix: ZABBIX_TAG (padrão 7.0 LTS). Ex.: ZABBIX_TAG=alpine-8.0.0 docker compose ...
+#
+# Segurança, mesmo na demo:
+# - painel -> Zabbix por HTTPS, com uma CA da demo gerada pelo keygen (chave da CA descartada);
+#   o painel recusa mandar token por http.
+# - o painel usa o usuário `obsmap-api` (só leitura, só no grupo da demo) com token próprio;
+#   a senha padrão do Admin é trocada no primeiro `up`.
+# - Postgres numa rede só do Zabbix; interface web publicada só em 127.0.0.1:8444.
+
+x-zabbix-env: &zabbix-db
+  DB_SERVER_HOST: zabbix-db
+  POSTGRES_DB: zabbix
+  POSTGRES_USER: zabbix
+  # senha fixa de demo: o banco só é alcançável pela rede interna "zabbix-db"
+  POSTGRES_PASSWORD: zabbix-demo
+
+x-zabbix-node: &zabbix-node
+  environment:
+    DEMO_ZABBIX: "1"
+
+services:
+  keygen:
+    volumes:
+      - zabbix-tls-web:/zbxweb
+      - zabbix-ca:/zbxca
+
+  web-01: *zabbix-node
+  web-02: *zabbix-node
+  db-01: *zabbix-node
+
+  zabbix-db:
+    image: postgres:17.10-alpine
+    restart: unless-stopped
+    environment: *zabbix-db
+    volumes:
+      - zabbix-db-data:/var/lib/postgresql/data
+    networks: [zabbix-db]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "zabbix", "-d", "zabbix"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:${ZABBIX_TAG:-alpine-7.0.32}
+    restart: unless-stopped
+    environment:
+      <<: *zabbix-db
+      # prazos curtos para a demo: agente parado vira "indisponível" em ~20 s
+      ZBX_UNREACHABLEPERIOD: "10"
+      ZBX_UNREACHABLEDELAY: "5"
+      ZBX_UNAVAILABLEDELAY: "15"
+      ZBX_CACHEUPDATEFREQUENCY: "10"
+    networks: [infra, zabbix-db]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      zabbix-db:
+        condition: service_healthy
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:${ZABBIX_TAG:-alpine-7.0.32}
+    restart: unless-stopped
+    environment:
+      <<: *zabbix-db
+      ZBX_SERVER_HOST: zabbix-server
+      PHP_TZ: America/Sao_Paulo
+    volumes:
+      - zabbix-tls-web:/etc/ssl/nginx:ro
+    ports:
+      - "127.0.0.1:8444:8443"   # interface web do Zabbix (CA da demo: aceite o aviso)
+    networks: [infra, zabbix-db]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      zabbix-db:
+        condition: service_healthy
+      zabbix-server:
+        condition: service_started
+      keygen:
+        condition: service_completed_successfully
+
+  zabbix-setup:
+    image: obsmap:dev            # reaproveita a imagem do painel (Python + httpx)
+    pull_policy: never
+    entrypoint: ["python", "/setup/setup.py"]
+    user: "0:0"                  # grava o token com dono 10001 (painel): precisa de CHOWN
+    environment:
+      DEMO_NODES: web-01 web-02 db-01
+    volumes:
+      - {type: bind, source: ./zabbix/setup.py, target: /setup/setup.py, read_only: true, bind: {create_host_path: false}}
+      - zabbix-token:/token
+      - zabbix-admin:/admin
+    networks: [infra]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    depends_on:
+      zabbix-web:
+        condition: service_started
+      painel-image:
+        condition: service_completed_successfully
+
+  # Só garante que a imagem obsmap:dev exista antes do zabbix-setup (o build é do painel).
+  painel-image:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: obsmap:dev
+    entrypoint: ["true"]
+    network_mode: none
+    restart: "no"
+
+  painel:
+    environment:
+      OBSMAP_ZABBIX_URL: https://zabbix-web:8443
+      OBSMAP_ZABBIX_TOKEN_FILE: /zabbix/zabbix.token
+      OBSMAP_ZABBIX_CA_FILE: /zabbix-ca/ca.crt
+    volumes:
+      - zabbix-token:/zabbix:ro
+      - zabbix-ca:/zabbix-ca:ro
+    depends_on:
+      zabbix-setup:
+        condition: service_completed_successfully
+
+networks:
+  zabbix-db:
+    internal: true
+
+volumes:
+  zabbix-db-data: {}
+  zabbix-tls-web: {}
+  zabbix-ca: {}
+  zabbix-token: {}
+  zabbix-admin: {}
