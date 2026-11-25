@@ -389,13 +389,34 @@ function actionTitle(id) {
   return state.actions.find((a) => a.id === id)?.title || id;
 }
 
+// Nome de alerta no runbook: exato, ou com curinga `*` (útil para triggers do Zabbix, cujo
+// nome varia com o template, ex.: "*Zabbix agent is not available*"). Sem diferenciar caixa.
+function alertMatches(pattern, name) {
+  if (!pattern.includes("*")) return pattern === name;
+  // sem regex: os pedaços entre os `*` precisam aparecer em ordem
+  const parts = pattern.toLowerCase().split("*");
+  const text = name.toLowerCase();
+  if (!text.startsWith(parts[0]) || !text.endsWith(parts[parts.length - 1])) return false;
+  let pos = parts[0].length;
+  for (const part of parts.slice(1, -1)) {
+    const i = text.indexOf(part, pos);
+    if (i < 0) return false;
+    pos = i + part.length;
+  }
+  return pos <= text.length - parts[parts.length - 1].length;
+}
+
+function matchedAlerts(action, firing) {
+  return [...firing].filter((name) => (action.alerts || []).some((p) => alertMatches(p, name)));
+}
+
 // Runbooks que declaram resolver algum alerta disparado neste nó. Os que verificam o
 // resultado vêm primeiro, depois os de menor risco.
 function suggestedRunbooks(node) {
   const firing = new Set((nodeHealth(node.name).alerts || []).filter((a) => a.state === "firing").map((a) => a.name));
   if (!firing.size) return [];
   return state.actions
-    .filter((a) => actionAllows(a, node) && (a.alerts || []).some((n) => firing.has(n)))
+    .filter((a) => actionAllows(a, node) && matchedAlerts(a, firing).length > 0)
     .sort((a, b) => Number(Boolean(b.verify)) - Number(Boolean(a.verify)) || RISK_ORDER[a.risk] - RISK_ORDER[b.risk]);
 }
 
@@ -613,7 +634,7 @@ function renderSuggest(node) {
       { class: "suggest" },
       el("div", { class: "suggest-head" }, icon("play"), el("strong", {}, list.length > 1 ? "Runbooks sugeridos" : "Runbook sugerido")),
       list.map((a) => {
-        const matched = a.alerts.filter((n) => firing.has(n)).join(", ");
+        const matched = matchedAlerts(a, firing).join(", ");
         const meta = [`para ${matched}`, `risco ${RISK_LABEL[a.risk]}`];
         if (a.needs_approval) meta.push("exige aprovação de outra pessoa");
         return el(

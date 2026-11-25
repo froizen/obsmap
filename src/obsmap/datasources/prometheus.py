@@ -8,9 +8,7 @@ valor do label com `labels.instance` do nó; nada do inventário é interpolado 
 from __future__ import annotations
 
 import asyncio
-import json
 import math
-import ssl
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,9 +16,10 @@ import httpx
 
 from obsmap.config import PrometheusSettings
 from obsmap.datasources.base import Alert, DatasourceError, NodeMetrics, Snapshot
+from obsmap.datasources.http import MAX_RESPONSE_BYTES, make_client, request_json
 from obsmap.inventory import Node
 
-MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+__all__ = ["MAX_RESPONSE_BYTES", "PrometheusDatasource", "Queries"]
 
 _FS_EXCLUDE = 'fstype!~"tmpfs|devtmpfs|squashfs|ramfs|nsfs|fuse.*|autofs|proc|sysfs"'
 _WIN_VOL = 'volume!~"HarddiskVolume.*"'
@@ -71,16 +70,13 @@ class PrometheusDatasource:
         if settings.token_file:
             token = settings.token_file.read_text(encoding="utf-8").strip()
             headers["Authorization"] = f"Bearer {token}"
-        verify: ssl.SSLContext | bool = settings.verify_tls
-        if settings.ca_file and settings.verify_tls:
-            verify = ssl.create_default_context(cafile=str(settings.ca_file))
-        self._client = httpx.AsyncClient(
-            base_url=settings.url,
-            headers=headers,
-            timeout=settings.timeout_s,
-            verify=verify,
-            follow_redirects=False,  # redirecionar levaria o token para outro host
-            transport=transport,
+        self._client = make_client(
+            settings.url,
+            headers,
+            settings.timeout_s,
+            settings.verify_tls,
+            settings.ca_file,
+            transport,
         )
 
     async def aclose(self) -> None:
@@ -89,21 +85,7 @@ class PrometheusDatasource:
     # --- HTTP ------------------------------------------------------------------------
 
     async def _get(self, path: str, params: dict[str, str] | None = None) -> Any:
-        try:
-            async with self._client.stream("GET", path, params=params) as resp:
-                if resp.status_code != 200:
-                    raise DatasourceError(f"HTTP {resp.status_code} em {path}")
-                body = bytearray()
-                async for chunk in resp.aiter_bytes():
-                    body += chunk
-                    if len(body) > MAX_RESPONSE_BYTES:
-                        raise DatasourceError(f"resposta de {path} grande demais")
-        except httpx.HTTPError as exc:
-            raise DatasourceError(f"{type(exc).__name__} em {path}") from exc
-        try:
-            payload = json.loads(body)
-        except ValueError as exc:
-            raise DatasourceError(f"JSON inválido em {path}") from exc
+        payload = await request_json(self._client, "GET", path, params=params)
         if not isinstance(payload, dict) or payload.get("status") != "success":
             raise DatasourceError(f"resposta sem sucesso em {path}")
         return payload.get("data")

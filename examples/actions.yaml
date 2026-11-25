@@ -5,6 +5,7 @@
 # Campos opcionais de runbook:
 #   targets:  onde pode rodar ({groups: [...], nodes: [...]}). Sem isso: qualquer nó do SO.
 #   alerts:   alertas que o runbook ajuda a resolver; o painel o sugere no nó em alerta.
+#             Aceita curinga `*` (ex.: nomes de trigger do Zabbix, que variam por template).
 #   verify:   depois de rodar, o servidor reconsulta a fonte de dados até o nó ficar
 #             `ok` (verde) ou `up` (respondendo), ou até `timeout_s`.
 
@@ -14,14 +15,14 @@ actions:
     os: linux
     command: uptime
     risk: low
-    alerts: [HighCPU]
+    alerts: [HighCPU, "*High CPU utilization*"]
 
   - id: disk-usage
     title: Uso de disco
     os: linux
     command: df -h -x tmpfs -x devtmpfs
     risk: low
-    alerts: [DiskAlmostFull]
+    alerts: [DiskAlmostFull, "*Disk space is*low*"]
 
   - id: service-status
     title: Status de serviço
@@ -40,7 +41,7 @@ actions:
     command: sudo -n systemctl restart {service}
     risk: high
     timeout_s: 120
-    alerts: [InstanceDown]
+    alerts: [InstanceDown, "*Zabbix agent is not available*"]
     verify: { expect: up, timeout_s: 120 }
     params:
       service:

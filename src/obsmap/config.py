@@ -58,6 +58,32 @@ class PrometheusSettings:
 
 
 @dataclass(frozen=True)
+class ZabbixSettings:
+    url: str = ""  # ex.: https://zabbix.interno/zabbix (o painel chama <url>/api_jsonrpc.php)
+    token_file: Path | None = None  # token de API do Zabbix (obrigatório; usuário só leitura)
+    ca_file: Path | None = None
+    verify_tls: bool = True
+    timeout_s: float = 5.0
+    host_label: str = "zabbix_host"  # labels.<isto> no inventário = nome técnico do host
+
+    def validate(self) -> None:
+        if not self.url:
+            return
+        parts = urlsplit(self.url)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ConfigError("OBSMAP_ZABBIX_URL precisa ser http(s)://host[:porta][/caminho]")
+        if parts.username or parts.password:
+            raise ConfigError("não coloque credenciais na URL; use OBSMAP_ZABBIX_TOKEN_FILE")
+        if self.token_file is None:
+            raise ConfigError("OBSMAP_ZABBIX_TOKEN_FILE é obrigatório (token de API do Zabbix)")
+        # o token vai em toda requisição: só em https, exceto para um Zabbix local (dev)
+        if parts.scheme != "https" and parts.hostname not in LOOPBACK_HOSTS:
+            raise ConfigError("o token do Zabbix só pode ser enviado por https")
+        if not 0 < self.timeout_s <= 60:
+            raise ConfigError("OBSMAP_ZABBIX_TIMEOUT fora do intervalo (0, 60]")
+
+
+@dataclass(frozen=True)
 class Thresholds:
     """Percentual a partir do qual o nó fica amarelo (warning) no mapa."""
 
@@ -88,6 +114,7 @@ class Settings:
     login_max_failures_per_ip: int = 20
     limits: Limits = field(default_factory=Limits)
     prometheus: PrometheusSettings = field(default_factory=PrometheusSettings)
+    zabbix: ZabbixSettings = field(default_factory=ZabbixSettings)
     thresholds: Thresholds = field(default_factory=Thresholds)
     health_interval_s: int = 10
     observability: ObservabilitySettings = field(default_factory=ObservabilitySettings)
@@ -123,6 +150,11 @@ class Settings:
         ):
             raise ConfigError("limites de execução inválidos")
         self.prometheus.validate()
+        self.zabbix.validate()
+        if self.prometheus.url and self.zabbix.url:
+            raise ConfigError(
+                "defina só uma fonte de dados: OBSMAP_PROMETHEUS_URL ou OBSMAP_ZABBIX_URL"
+            )
         if not 2 <= self.health_interval_s <= 300:
             raise ConfigError("OBSMAP_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
         if not 0 <= self.observability.metrics_port <= 65535:
@@ -183,6 +215,14 @@ def load_settings() -> Settings:
             verify_tls=_bool("OBSMAP_PROMETHEUS_VERIFY_TLS", True),
             timeout_s=_float("OBSMAP_PROMETHEUS_TIMEOUT", 5.0),
             instance_label=os.environ.get("OBSMAP_PROMETHEUS_INSTANCE_LABEL", "instance"),
+        ),
+        zabbix=ZabbixSettings(
+            url=os.environ.get("OBSMAP_ZABBIX_URL", "").rstrip("/"),
+            token_file=_opt_path("OBSMAP_ZABBIX_TOKEN_FILE"),
+            ca_file=_opt_path("OBSMAP_ZABBIX_CA_FILE"),
+            verify_tls=_bool("OBSMAP_ZABBIX_VERIFY_TLS", True),
+            timeout_s=_float("OBSMAP_ZABBIX_TIMEOUT", 5.0),
+            host_label=os.environ.get("OBSMAP_ZABBIX_HOST_LABEL", "zabbix_host"),
         ),
         thresholds=Thresholds(
             cpu=_float("OBSMAP_WARN_CPU", 90.0),

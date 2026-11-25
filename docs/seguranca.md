@@ -39,6 +39,19 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   "fonte de dados indisponível".
 - Nós sem dado recente viram **sem dados** (cinza), nunca "verde velho".
 
+## Fonte de dados (Zabbix)
+
+- Token de API no cabeçalho `Authorization: Bearer`, nunca no corpo nem na URL. É obrigatório,
+  lido de arquivo e só enviado por https (http apenas para um Zabbix em localhost, para
+  desenvolvimento). Recomenda-se um usuário Zabbix **só leitura**, restrito aos hosts do mapa.
+- Só três métodos de leitura (`host.get`, `item.get`, `trigger.get`), com parâmetros fixos no
+  servidor. O inventário entra apenas como **valor** de filtro (nomes de host), nunca como
+  método ou expressão.
+- Mesmo cliente HTTP do Prometheus: sem redirect, resposta limitada a 8 MB e timeout. Erros da
+  API (que podem conter detalhes do Zabbix) vão só para o log do servidor.
+- Host desabilitado, inexistente ou com valores de item velhos (mais de 15 min) vira **sem
+  dados**, não verde.
+
 ## Demo (docker compose)
 
 - Mesmo na demo, o painel só é acessado por HTTPS (Caddy com CA interna). Ele não publica

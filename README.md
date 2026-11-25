@@ -1,16 +1,16 @@
 # obsmap
 
 Painel **self-hosted** que mostra a infraestrutura num **mapa com saúde em tempo real** (vinda do
-Prometheus) e permite executar ações pré-aprovadas nos nós, com auditoria encadeada por hash,
+Prometheus ou do Zabbix) e permite executar ações pré-aprovadas nos nós, com auditoria encadeada por hash,
 RBAC e MFA.
 
 Status:
 - **Etapa 1 (base segura)**: concluída.
 - **Etapa 2 (observabilidade)**: concluída. Mapa vivo via Prometheus, demo em Docker Compose e
   painel instrumentado com OpenTelemetry.
-- **Etapa 3 (ação a partir do alerta)**: em andamento. Feito: runbooks com alvos permitidos,
-  alertas que resolvem e verificação pós-execução (o painel reconsulta a fonte até o nó voltar
-  a verde), e runbook sugerido direto no nó em alerta. Falta: Zabbix como segunda fonte.
+- **Etapa 3 (ação a partir do alerta)**: concluída. Runbooks com alvos permitidos, alertas que
+  resolvem e verificação pós-execução (o painel reconsulta a fonte até o nó voltar a verde),
+  runbook sugerido direto no nó em alerta e Zabbix (API JSON-RPC) como segunda fonte de dados.
 
 **Comece pelo [tutorial](docs/tutorial.md).** Ele cobre o modo local sem Docker, a demo com
 Docker e o uso na sua infra.
@@ -70,6 +70,10 @@ coletor de um nó e recupere pelo painel (roteiro no [tutorial](docs/tutorial.md
 | `OBSMAP_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` / `_VERIFY_TLS` | - / - / `true` | autenticação e TLS do Prometheus |
 | `OBSMAP_PROMETHEUS_INSTANCE_LABEL` | `instance` | label que liga o alvo ao nó |
 | `OBSMAP_PROMETHEUS_TIMEOUT` | `5` | segundos por consulta |
+| `OBSMAP_ZABBIX_URL` | vazio | alternativa ao Prometheus, ex.: `https://zabbix.interno/zabbix` |
+| `OBSMAP_ZABBIX_TOKEN_FILE` | - | token de API (obrigatório; só por https, exceto localhost) |
+| `OBSMAP_ZABBIX_CA_FILE` / `_VERIFY_TLS` / `_TIMEOUT` | - / `true` / `5` | TLS e tempo limite do Zabbix |
+| `OBSMAP_ZABBIX_HOST_LABEL` | `zabbix_host` | label do inventário com o nome técnico do host |
 | `OBSMAP_HEALTH_INTERVAL` | `10` | segundos entre atualizações de saúde |
 | `OBSMAP_WARN_CPU` / `_MEMORY` / `_DISK` | `90` | % para o nó ficar amarelo |
 | `OBSMAP_METRICS_PORT` / `OBSMAP_METRICS_ADDR` | `0` (desligado) / `127.0.0.1` | `/metrics` do próprio painel |
@@ -96,7 +100,7 @@ demo inteira**, verificando que o Prometheus coleta os nós e o próprio painel.
 src/obsmap/
   config.py, db.py, audit.py            configuração, SQLite, auditoria encadeada
   inventory.py, actions.py, credentials.py
-  datasources/  base (interface), prometheus
+  datasources/  base (interface), prometheus, zabbix
   health.py                             cache e classificação de saúde
   telemetry.py                          OpenTelemetry (métricas, traces, logs JSON)
   security/     users (RBAC), sessions, totp, passwords, ratelimit
@@ -104,7 +108,7 @@ src/obsmap/
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
 deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy
-tools/          fake_prometheus.py (desenvolvimento sem Docker)
+tools/          fake_prometheus.py e fake_zabbix.py (desenvolvimento sem Docker)
 docs/           tutorial, segurança, observabilidade
 ```
 

@@ -1,4 +1,4 @@
-"""Interface comum das fontes de dados de saúde (Prometheus agora, Zabbix na etapa 3)."""
+"""Interface comum das fontes de dados de saúde (Prometheus e Zabbix)."""
 
 from __future__ import annotations
 

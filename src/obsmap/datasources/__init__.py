@@ -11,4 +11,8 @@ def build_datasource(settings: Settings) -> Datasource | None:
         from obsmap.datasources.prometheus import PrometheusDatasource
 
         return PrometheusDatasource(settings.prometheus)
+    if settings.zabbix.url:
+        from obsmap.datasources.zabbix import ZabbixDatasource
+
+        return ZabbixDatasource(settings.zabbix)
     return None
