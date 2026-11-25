@@ -37,6 +37,11 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 - Portas publicadas só em `127.0.0.1`. Containers com `read_only`, `no-new-privileges` e
   `cap_drop: ALL` (o Caddy recebe de volta só `NET_BIND_SERVICE`).
 - A porta de métricas do painel (9464) fica só na rede interna.
+- Nós da demo: sshd só com chave, só o usuário `obsmap`, sem senha válida, sem root e sem
+  encaminhamentos. As capabilities ficam no mínimo do sshd (`NET_BIND_SERVICE`, `SETUID`,
+  `SETGID`, `SYS_CHROOT`, `CHOWN`). As chaves são geradas no primeiro `up` em volumes, com a
+  chave privada do painel em modo 0600 e dona do UID do painel. Elas nunca entram no
+  repositório. As chaves de host são fixas por nó, então recriar um container não quebra o TOFU.
 
 ## CSRF
 

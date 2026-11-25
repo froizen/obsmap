@@ -172,7 +172,7 @@ Requisitos: Docker com Compose v2.
 ```bash
 cd deploy/demo
 docker compose up -d --build
-docker compose ps                     # painel deve ficar "healthy"
+docker compose ps                     # painel "healthy"; keygen "exited (0)" é normal
 docker compose exec -it painel obsmap create-user admin --role admin --groups '*' --actions '*'
 ```
 
@@ -180,13 +180,34 @@ docker compose exec -it painel obsmap create-user admin --role admin --groups '*
   aviso do navegador. É HTTPS de verdade, só não é de uma CA pública.
 - Prometheus: **http://localhost:9090** (veja *Status → Targets* e *Alerts*).
 
-### O roteiro do vídeo (alerta → vermelho → verde)
+Os três nós da demo são containers Alpine com **node_exporter e SSH de verdade**. O serviço
+`keygen` gera, na primeira subida, a chave SSH do painel e uma chave de host fixa para cada nó,
+em volumes Docker (nada vai para o git). A credencial `demo-ssh` já está configurada, então os
+runbooks rodam de verdade. Na primeira conexão o painel registra a chave de host de cada nó
+(TOFU).
+
+Runbooks da demo (`deploy/demo/actions.yaml`): uptime, disco, processos, status e log do
+node_exporter, **Reiniciar node_exporter** (risco médio) e **Parar node_exporter** (risco alto,
+exige aprovação de outra pessoa).
+
+### O roteiro do vídeo (alerta → vermelho → runbook → verde)
 
 ```bash
-docker compose stop web-02      # ~5 s: up=0, nó vermelho
-                                # ~20 s: alerta InstanceDown dispara (aparece no detalhe do nó)
-docker compose start web-02     # volta a verde na coleta seguinte
+# 1. "incidente": o coletor de métricas de web-02 cai
+docker compose exec -u obsmap web-02 demo-svc stop node_exporter
+#    ~5 s: up=0, web-02 fica VERMELHO e aparece o aviso "web-02: ok → fora do ar"
+#    ~20 s: o alerta InstanceDown dispara (aparece no painel do nó)
 ```
+
+2. No painel, clique em **web-02** → ação **Reiniciar node_exporter** → marque *Entendo o
+   impacto* → **Executar**.
+3. Em *Execuções → Detalhes* aparece a saída (`node_exporter iniciado (pid ...)`). Na coleta
+   seguinte o nó volta a **verde** e o aviso `web-02: fora do ar → ok` aparece.
+
+**Aprovação em duas pessoas na demo:** crie um operador
+(`docker compose exec -it painel obsmap create-user ana --role operator --groups '*' --actions '*'`),
+peça **Parar node_exporter** como ana (janela anônima) e aprove como admin. O nó cai pelo próprio
+painel, e você recupera com o runbook de reinício.
 
 No Prometheus, as regras de SLO do painel já estão gravadas. Experimente as consultas
 `obsmap:api_latency_good_ratio:rate5m`, `obsmap_health_nodes` e `obsmap:health_fresh:bool`.

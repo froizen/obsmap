@@ -42,6 +42,8 @@ OBSMAP_PROMETHEUS_URL=http://127.0.0.1:9099 obsmap serve   # http://localhost:80
 ```
 
 Demo completa: `cd deploy/demo && docker compose up -d --build` e depois **https://localhost:8443**.
+Os nós da demo têm SSH de verdade (chaves geradas na hora), então os runbooks executam: derrube o
+coletor de um nó e recupere pelo painel (roteiro no [tutorial](docs/tutorial.md#b-demo-com-docker-compose)).
 
 ## Comandos
 
@@ -100,7 +102,7 @@ src/obsmap/
   executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, cancelamento)
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
-deploy/demo/    docker compose: prometheus, node_exporters, painel, caddy
+deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy
 tools/          fake_prometheus.py (desenvolvimento sem Docker)
 docs/           tutorial, segurança, observabilidade
 ```

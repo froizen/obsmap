@@ -1,26 +1,50 @@
-# Demo reproduzível: Prometheus + 3 node_exporters + painel + Caddy (TLS).
+# Demo reproduzível: Prometheus + 3 nós Linux (node_exporter + SSH) + painel + Caddy (TLS).
 #
 #   cd deploy/demo
 #   docker compose up -d --build
-#   docker compose exec painel obsmap create-user admin --role admin --groups '*' --actions '*'
+#   docker compose exec -it painel obsmap create-user admin --role admin --groups '*' --actions '*'
 #   abra https://localhost:8443  (certificado da CA interna do Caddy: aceite o aviso)
 #
-# Para ver um nó ficar vermelho:   docker compose stop web-02
-# Para ele voltar a verde:         docker compose start web-02
+# Roteiro do vídeo (alerta -> vermelho -> runbook -> verde):
+#   docker compose exec -u obsmap web-02 demo-svc stop node_exporter   # web-02 fica vermelho
+#   no painel: web-02 -> "Reiniciar node_exporter" -> Executar         # volta a verde
 #
+# As chaves SSH são geradas pelo serviço `keygen` em volumes (nada vai para o git).
 # Portas publicadas só em 127.0.0.1. O painel não é publicado: só o Caddy fala com ele.
 
 name: obsmap-demo
 
 x-node: &node
-  image: prom/node-exporter:v1.9.1
+  image: obsmap-demo-node:dev   # construída pelo serviço keygen
+  pull_policy: never
   restart: unless-stopped
+  init: true                    # reaproveita processos órfãos (node_exporter reiniciado via SSH)
   networks: [infra]
-  read_only: true
+  volumes:
+    - demo-client-key:/keys:ro
+    - demo-host-keys:/hostkeys:ro
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
+  # o mínimo para o sshd: porta 22, separação de privilégios (chroot) e troca de usuário
+  cap_add: [NET_BIND_SERVICE, SETUID, SETGID, SYS_CHROOT, CHOWN]
+  depends_on:
+    keygen:
+      condition: service_completed_successfully
 
 services:
+  keygen:
+    build: ./node
+    image: obsmap-demo-node:dev
+    entrypoint: ["/usr/local/bin/demo-keygen"]
+    environment:
+      DEMO_NODES: web-01 web-02 db-01
+    volumes:
+      - demo-client-key:/keys
+      - demo-host-keys:/hostkeys
+    network_mode: none
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+
   web-01:
     <<: *node
     hostname: web-01
@@ -58,6 +82,7 @@ services:
       OBSMAP_PROMETHEUS_URL: http://prometheus:9090
       OBSMAP_INVENTORY: /config/inventory.yaml
       OBSMAP_ACTIONS: /config/actions.yaml
+      OBSMAP_CREDENTIALS: /config/credentials.yaml
       OBSMAP_HEALTH_INTERVAL: "5"
       OBSMAP_METRICS_PORT: "9464"
       OBSMAP_METRICS_ADDR: 0.0.0.0     # só na rede interna "infra"; porta não publicada
@@ -65,7 +90,9 @@ services:
       OBSMAP_FORWARDED_ALLOW_IPS: 172.30.0.10   # apenas o Caddy pode dizer "isto veio por https"
     volumes:
       - ./inventory.yaml:/config/inventory.yaml:ro
-      - ../../examples/actions.yaml:/config/actions.yaml:ro
+      - ./actions.yaml:/config/actions.yaml:ro
+      - ./credentials.yaml:/config/credentials.yaml:ro
+      - demo-client-key:/keys:ro
       - painel-data:/data
     networks:
       infra: {}
@@ -75,7 +102,11 @@ services:
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    depends_on: [prometheus]
+    depends_on:
+      prometheus:
+        condition: service_started
+      keygen:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 10s
@@ -106,6 +137,8 @@ networks:
         - subnet: 172.30.0.0/24
 
 volumes:
+  demo-client-key: {}
+  demo-host-keys: {}
   prometheus-data: {}
   painel-data: {}
   caddy-data: {}

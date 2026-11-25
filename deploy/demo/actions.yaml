@@ -1,0 +1,55 @@
+# Runbooks da DEMO. Os nós são containers sem systemd: o serviço node_exporter é
+# controlado pelo `demo-svc` (deploy/demo/node/demo-svc.sh), rodando como o usuário obsmap.
+
+actions:
+  - id: uptime
+    title: Uptime e carga
+    os: linux
+    command: uptime
+    risk: low
+
+  - id: disk-usage
+    title: Uso de disco
+    os: linux
+    command: df -h /
+    risk: low
+
+  - id: processes
+    title: Processos
+    os: linux
+    command: ps -o pid,user,etime,args
+    risk: low
+
+  - id: exporter-status
+    title: Status do node_exporter
+    os: linux
+    command: demo-svc status node_exporter
+    risk: low
+
+  - id: exporter-log
+    title: Log do node_exporter
+    description: Últimas linhas do log do node_exporter.
+    os: linux
+    command: tail -n {lines} /tmp/node_exporter.log
+    risk: low
+    params:
+      lines:
+        type: int
+        min: 1
+        max: 200
+        description: Quantidade de linhas
+
+  - id: exporter-restart
+    title: Reiniciar node_exporter
+    description: Runbook do alerta InstanceDown. Reinicia o coletor e confere que ele subiu.
+    os: linux
+    command: demo-svc restart node_exporter && demo-svc status node_exporter
+    risk: medium
+    timeout_s: 30
+
+  - id: exporter-stop
+    title: Parar node_exporter (simula falha)
+    description: Derruba o coletor de métricas do nó. Exige aprovação de outra pessoa.
+    os: linux
+    command: demo-svc stop node_exporter
+    risk: high

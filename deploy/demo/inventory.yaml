@@ -1,4 +1,5 @@
 # Inventário da DEMO (docker compose). `instance` precisa bater com o alvo no Prometheus.
+# Os nós são containers Alpine com sshd (deploy/demo/node); a chave vem do serviço keygen.
 groups:
   web:
     description: Servidores web da demo
@@ -12,7 +13,8 @@ nodes:
     kind: web
     address: web-01
     credential: demo-ssh
-    description: node_exporter em container
+    distro: alpine
+    description: Alpine com node_exporter e SSH
     labels: { instance: "web-01:9100" }
 
   - name: web-02
@@ -21,7 +23,8 @@ nodes:
     kind: web
     address: web-02
     credential: demo-ssh
-    description: node_exporter em container
+    distro: alpine
+    description: Alpine com node_exporter e SSH
     labels: { instance: "web-02:9100" }
 
   - name: db-01
@@ -30,5 +33,6 @@ nodes:
     kind: database
     address: db-01
     credential: demo-ssh
-    description: node_exporter em container
+    distro: alpine
+    description: Alpine com node_exporter e SSH
     labels: { instance: "db-01:9100" }
