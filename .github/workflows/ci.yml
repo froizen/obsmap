@@ -30,7 +30,7 @@ jobs:
       - name: Testes
         run: pytest
       - name: Vulnerabilidades em dependências
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r requirements.txt -r requirements-e2e.txt
 
   container:
     runs-on: ubuntu-latest
@@ -87,6 +87,32 @@ jobs:
           # "runbook": reinicia o coletor por SSH -> up=1 (nó verde)
           docker compose exec -T painel python - restart web-02 < check_ssh.py
           wait_up 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Playwright (navegador)
+        run: |
+          pip install -r requirements-e2e.txt
+          python -m playwright install --with-deps chromium
+      - name: E2E no navegador (alerta -> vermelho -> runbook -> verde, clicando na tela)
+        run: |
+          # admin descartável: senha aleatória, mascarada no log; o teste cadastra o MFA
+          pw="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$pw"
+          printf '%s\n%s\n' "$pw" "$pw" | (cd deploy/demo && docker compose exec -T painel obsmap create-user e2e-admin --role admin --groups '*' --actions '*')
+          export OBSMAP_E2E_URL=https://localhost:8443 OBSMAP_E2E_USER=e2e-admin OBSMAP_E2E_PASSWORD="$pw"
+          pytest -c e2e/pytest.ini e2e
+      - name: Auditoria íntegra depois de tudo
+        working-directory: deploy/demo
+        run: docker compose exec -T painel obsmap verify-audit
+      - name: Vídeo e trace do e2e
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-navegador
+          path: e2e-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Logs em caso de falha
         if: failure()
         working-directory: deploy/demo

@@ -14,3 +14,4 @@ credentials.yaml
 .env
 # Configuração local (pode apontar para caminhos da sua máquina).
 obsmap.env
+e2e-artifacts/

@@ -163,6 +163,21 @@ que derrubar e reiniciar o coletor de um nó muda o `up` de 1 para 0 e de volta.
 demo com Zabbix 7.0 e 8.0 e faz o mesmo com o agente Zabbix, lendo pela API com o token só
 leitura.
 
+**Testes no navegador (Playwright, pasta `e2e/`).** No CI, com a demo no ar, um navegador de
+verdade faz o fluxo inteiro clicando na tela: login com cadastro do MFA, derruba o coletor do
+web-02, espera o nó ficar vermelho, roda o runbook sugerido e confere o selo "voltou a verde" e
+os eventos na auditoria. Também confere que o admin não aprova o próprio pedido de risco alto
+(nem pela API) e que a interface navega sem nenhuma violação de CSP. O vídeo da sessão fica
+nos artefatos do CI (`e2e-navegador`). Para rodar contra a demo local:
+
+```bash
+pip install -r requirements-e2e.txt && python -m playwright install chromium
+docker compose -f deploy/demo/docker-compose.yml exec -it painel obsmap create-user e2e --role admin --groups '*' --actions '*'
+OBSMAP_E2E_URL=https://localhost:8443 OBSMAP_E2E_USER=e2e OBSMAP_E2E_PASSWORD=... pytest -c e2e/pytest.ini e2e
+```
+
+O usuário precisa ser novo (o teste cadastra o MFA dele).
+
 ## Estrutura
 
 ```
@@ -180,6 +195,7 @@ deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), 
                 docker-compose.zabbix.yml soma Zabbix (server, web, postgres) e agente nos nós
 tools/          fake_sources.py (Prometheus + Zabbix falsos) e fake_ctl.py (controle deles)
 docs/           tutorial, segurança, observabilidade, roteiro do vídeo
+e2e/            testes no navegador (Playwright) contra a demo Docker
 ```
 
 ## Limitações conhecidas e próximos passos

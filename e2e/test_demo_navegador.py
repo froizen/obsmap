@@ -1,0 +1,109 @@
+"""O fluxo do produto, clicando na interface: alerta -> nó vermelho -> runbook -> nó verde.
+
+Roda contra a demo Docker (nós com SSH e node_exporter reais). Os testes rodam em ordem e
+compartilham a mesma sessão do navegador (ver conftest.py).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from playwright.sync_api import expect
+
+from conftest import URL, compose
+
+
+def node_card(page: Any, name: str) -> Any:
+    return page.locator(".node", has=page.locator(".node-name", has_text=re.compile(f"^{name}$")))
+
+
+def status_class(status: str) -> re.Pattern[str]:
+    return re.compile(rf"\bnode-{status}\b")
+
+
+def test_alerta_runbook_e_volta_a_verde(page: Any) -> None:
+    card = node_card(page, "web-02")
+    expect(card).to_have_class(status_class("ok"), timeout=60_000)
+
+    # incidente: o coletor de métricas de web-02 cai (fora do painel, como na vida real)
+    compose("exec", "-T", "-u", "obsmap", "web-02", "demo-svc", "stop", "node_exporter")
+    expect(card).to_have_class(status_class("down"), timeout=60_000)
+
+    # o alerta InstanceDown dispara (~15 s com up=0) e o painel sugere o runbook certo
+    card.click()
+    suggestion = page.locator("#panel-suggest .suggest-item", has_text="Reiniciar node_exporter")
+    expect(suggestion).to_be_visible(timeout=90_000)
+    suggestion.get_by_role("button", name="Executar").click()
+
+    dialog = page.locator("#dlg-confirm")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("web-02")
+    ack = page.locator("#confirm-ack")
+    if ack.is_visible():
+        ack.check()
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_be_hidden()
+
+    # roda por SSH e o painel reconsulta o Prometheus até o nó normalizar
+    run = page.locator("#panel-runs .node-run", has_text="Reiniciar node_exporter").first
+    expect(run).to_be_visible(timeout=30_000)
+    expect(run.locator(".verif-ok")).to_be_visible(timeout=150_000)
+    expect(run).to_contain_text("voltou a verde")
+    expect(card).to_have_class(status_class("ok"), timeout=30_000)
+
+    # e fica na auditoria, com o resultado da verificação
+    page.locator('[data-tab="audit"]').click()
+    audit = page.locator("#audit-body")
+    for event in ("run.requested", "run.finished", "run.verified"):
+        expect(audit).to_contain_text(event, timeout=15_000)
+
+
+def test_admin_nao_aprova_o_proprio_pedido(page: Any) -> None:
+    """Risco alto exige outra pessoa, inclusive para o admin: na tela e no servidor."""
+    page.locator('[data-tab="map"]').click()
+    node_card(page, "web-01").click()
+    page.locator("#run-action").select_option("exporter-stop")
+    confirm = page.locator("#run-confirm")
+    if confirm.is_visible():
+        confirm.check()
+    page.locator("#form-run button[type=submit]").click()
+
+    page.locator('[data-tab="runs"]').click()
+    row = page.locator("#runs-body tr", has_text="exporter-stop").first
+    expect(row).to_contain_text("aguardando aprovação", timeout=15_000)
+    expect(row).to_contain_text("aguardando outra pessoa aprovar")
+    expect(row.get_by_role("button", name="Aprovar")).to_have_count(0)
+
+    # a tela esconde o botão, mas quem garante é o servidor: aprovar pela API dá 403
+    me = page.request.get(URL + "/api/auth/me").json()
+    runs = page.request.get(URL + "/api/runs?limit=30").json()
+    pending = next(
+        r for r in runs if r["action"] == "exporter-stop" and r["status"] == "pending_approval"
+    )
+    r = page.request.post(
+        f"{URL}/api/runs/{pending['id']}/approve", headers={"X-CSRF-Token": me["csrf"]}
+    )
+    assert r.status == 403, r.text()
+
+    # limpa: cancela o pedido (o nó continua no ar)
+    row.get_by_role("button", name="Cancelar").click()
+    expect(row).to_contain_text("cancelada", timeout=15_000)
+
+
+def test_sem_violacao_de_csp_e_com_cabecalhos(page: Any) -> None:
+    """A interface inteira funciona com CSP estrita: nenhum erro no console ao navegar."""
+    errors: list[str] = []
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    response = page.reload()
+    assert response is not None
+    csp = response.headers.get("content-security-policy", "")
+    assert "default-src 'self'" in csp and "unsafe-inline" not in csp, csp
+    if URL.startswith("https://"):  # HSTS só faz sentido (e só é enviado) em HTTPS
+        assert "max-age" in response.headers.get("strict-transport-security", "")
+    expect(page.locator("#view-main")).to_be_visible()
+    for tab in ("map", "runs", "users", "audit"):
+        page.locator(f'[data-tab="{tab}"]').click()
+        page.wait_for_timeout(500)
+    assert not errors, errors
