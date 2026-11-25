@@ -7,7 +7,7 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 | 1 | Só alvos do inventário | `Inventory.get` busca por nome exato; a API recebe só nomes; endereço nunca vai ao navegador | `test_catalogs`, `test_manager`, `test_web` |
 | 2 | RBAC | Papéis `reader < operator < admin` + permissões por grupo e por ação (`*` = todos). Executar exige papel operador e permissão no grupo **e** na ação | `test_security::test_permissoes`, `test_manager` |
 | 3 | HTTPS / cookies | `HTTPSOnlyMiddleware` recusa HTTP fora de loopback; `OBSMAP_PUBLIC_URL` http não-local impede o boot; `serve` recusa escutar na rede sem TLS. Cookie `Secure; HttpOnly; SameSite=Strict`. HSTS em HTTPS. WinRM sempre `https://` | `test_config`, `test_web`, `test_cli` |
-| 4 | Sessões no servidor + MFA | Token aleatório no cookie; banco guarda só o SHA-256. Expira por ociosidade e por tempo absoluto. Logout apaga a linha. Desativar usuário ou mudar papel derruba as sessões. TOTP obrigatório para operador/admin; token rotacionado após o MFA | `test_security`, `test_web` |
+| 4 | Sessões no servidor + MFA | Token aleatório no cookie; banco guarda só o SHA-256. Expira por ociosidade e por tempo absoluto. Logout apaga a linha. Desativar usuário ou mudar papel derruba as sessões. TOTP obrigatório para operador/admin; token rotacionado após o MFA. Contas criadas pela interface recebem **convite de uso único** (24 h, só o SHA-256 no banco, token no fragmento `#` da URL): a pessoa define a própria senha e cadastra o MFA pelo link, e sem ele não cadastra MFA só com a senha | `test_security`, `test_web`, `test_invites` |
 | 5 | Rate limit persistente | Tabela `login_failures` (SQLite), por usuário e por IP, janela deslizante. Vale também para códigos TOTP | `test_security`, `test_web` |
 | 6 | Sem senha de servidor no navegador | Credenciais em `credentials.yaml` no servidor, que aponta para arquivos de chave e de senha. Suporta certificado SSH (curta duração). Senha WinRM é lida na hora e não aparece em `repr` nem em log | `test_catalogs` |
 | 7 | Auditoria | JSONL com `prev`/`hash` (SHA-256 do JSON canônico), `fsync` a cada linha, arquivo 0600. Último elo também no banco: detecta truncamento. Mascaramento de segredos (chaves sensíveis + padrões em texto). A saída dos comandos não é gravada, só o hash e o tamanho. Paginação lê de trás para frente em blocos | `test_audit`, `test_cli` |
@@ -77,9 +77,10 @@ vier, ele precisa ser a própria origem.
 
 ## Limitações conhecidas (para resolver depois)
 
-- **Cadastro inicial de TOTP**: quem tem a senha de um operador que ainda não cadastrou o TOTP
-  pode cadastrar o seu próprio autenticador. Mitigação: o admin cria a conta e o usuário entra
-  logo em seguida. No futuro dá para usar um link de cadastro de uso único.
+- **Bootstrap pelo terminal**: contas criadas com `obsmap create-user` (o primeiro admin, por
+  exemplo) ainda cadastram o MFA no primeiro login com senha, porque quem roda o comando já
+  tem acesso ao servidor. Para tirar essa janela, gere o link com `obsmap invite NOME`. Contas
+  criadas pela interface já nascem só com convite.
 - **Permissões no Windows**: `chmod 0600` só tem efeito real em POSIX. No Windows quem protege
   é a ACL do diretório de dados. O container (Linux) aplica 0600 de verdade.
 - **Cancelamento WinRM**: pywinrm é síncrono. Cancelar marca a execução como cancelada, mas a

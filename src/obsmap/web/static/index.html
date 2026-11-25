@@ -16,6 +16,7 @@
     <nav id="nav" class="nav" aria-label="Seções" hidden>
       <button type="button" class="nav-btn active" data-tab="map"><span data-icon="map"></span>Mapa</button>
       <button type="button" class="nav-btn" data-tab="runs"><span data-icon="list"></span>Execuções<span id="runs-badge" class="count" hidden></span></button>
+      <button type="button" class="nav-btn" data-tab="users" id="nav-users" hidden><span data-icon="users"></span>Usuários</button>
       <button type="button" class="nav-btn" data-tab="audit" id="nav-audit" hidden><span data-icon="shield"></span>Auditoria</button>
     </nav>
 
@@ -71,6 +72,41 @@
           <label>Código <input name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9 ]{6,7}" maxlength="7"></label>
           <button type="submit" class="btn btn-primary btn-block">Ativar MFA</button>
         </form>
+      </div>
+    </section>
+
+    <section id="view-invite" class="auth" hidden>
+      <div class="auth-card wide">
+        <div class="auth-brand"><span class="auth-icon" data-icon="key"></span></div>
+        <h1>Ativar sua conta</h1>
+        <p id="invite-intro" class="muted"></p>
+        <div id="invite-error" class="banner bad" hidden></div>
+        <form id="form-invite" hidden>
+          <label>Nova senha <input name="password" type="password" autocomplete="new-password" required minlength="12"></label>
+          <label>Repita a senha <input name="password2" type="password" autocomplete="new-password" required minlength="12"></label>
+          <div id="invite-mfa" hidden>
+            <p class="muted">Seu papel exige MFA. Adicione esta chave no app autenticador (Aegis,
+              Google Authenticator, 1Password...) e digite o código gerado.</p>
+            <div class="secret-box">
+              <span class="muted">Chave</span>
+              <code id="invite-secret" class="secret"></code>
+              <details><summary>URI otpauth</summary><code id="invite-uri" class="wrap"></code></details>
+            </div>
+            <label>Código <input name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7"></label>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Ativar conta</button>
+        </form>
+        <button id="invite-to-login" type="button" class="btn btn-block" hidden>Ir para o login</button>
+      </div>
+    </section>
+
+    <section id="view-needinvite" class="auth" hidden>
+      <div class="auth-card">
+        <div class="auth-brand"><span class="auth-icon" data-icon="key"></span></div>
+        <h1>Ative a conta pelo convite</h1>
+        <p class="muted">Esta conta cadastra o MFA só pelo <strong>link de convite</strong> enviado
+          pelo admin (vale 24 h e uma vez só). Se ele expirou, peça um novo.</p>
+        <button id="btn-needinvite-logout" type="button" class="btn btn-block">Sair</button>
       </div>
     </section>
 
@@ -151,6 +187,40 @@
         </div>
       </section>
 
+      <!-- Aba: usuários (admin) -->
+      <section id="tab-users" class="tab" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>Usuários</h2>
+            <button id="btn-user-new" type="button" class="btn btn-primary"><span data-icon="plus"></span>Novo usuário</button>
+          </div>
+          <p class="muted">Contas novas não recebem senha do admin: a pessoa define a senha e o MFA
+            por um <strong>link de convite</strong> de uso único (24 h). "Resetar acesso" gera um
+            convite novo e derruba as sessões abertas.</p>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Usuário</th><th>Papel</th><th>MFA</th><th>Grupos</th><th>Ações</th><th></th></tr></thead>
+              <tbody id="users-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Chaves SSH registradas (TOFU)</h2>
+            <button id="btn-hostkeys-reload" type="button" class="btn btn-ghost"><span data-icon="refresh"></span>Recarregar</button>
+          </div>
+          <p class="muted">Registradas na primeira conexão com cada nó. Se a chave de um nó mudar, o
+            painel recusa a conexão. Esqueça a chave só se a troca for legítima (reinstalação).</p>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Nó</th><th>Impressão digital</th><th>Registrada</th><th></th></tr></thead>
+              <tbody id="hostkeys-body"></tbody>
+            </table>
+          </div>
+          <p id="hostkeys-empty" class="empty-row muted" hidden>Nenhuma chave registrada ainda.</p>
+        </div>
+      </section>
+
       <!-- Aba: auditoria (admin) -->
       <section id="tab-audit" class="tab" hidden>
         <div class="card">
@@ -188,6 +258,52 @@
         <button type="submit" class="btn btn-primary"><span data-icon="play"></span>Executar</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="dlg-user" aria-labelledby="user-title">
+    <form id="form-user">
+      <div class="dlg-head">
+        <h2 id="user-title">Novo usuário</h2>
+        <button id="user-close" type="button" class="icon-btn" aria-label="Fechar"><span data-icon="x"></span></button>
+      </div>
+      <label id="user-name-wrap">Nome de usuário <input id="user-name" name="username" maxlength="32" autocomplete="off"></label>
+      <label>Papel
+        <select id="user-role" name="role">
+          <option value="reader">leitor: só vê o mapa</option>
+          <option value="operator">operador: executa runbooks (exige MFA)</option>
+          <option value="admin">admin: aprova, audita e gerencia (exige MFA)</option>
+        </select>
+      </label>
+      <fieldset class="checks">
+        <legend>Grupos de servidores</legend>
+        <div id="user-groups" class="check-grid"></div>
+      </fieldset>
+      <fieldset class="checks" id="user-actions-wrap">
+        <legend>Runbooks permitidos</legend>
+        <div id="user-actions" class="check-grid"></div>
+      </fieldset>
+      <label id="user-disabled-wrap" class="check" hidden><input id="user-disabled" type="checkbox"> Conta desativada</label>
+      <div class="dlg-actions">
+        <button id="user-cancel" type="button" class="btn">Cancelar</button>
+        <button id="user-submit" type="submit" class="btn btn-primary">Criar e gerar convite</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-invite" aria-labelledby="invite-title">
+    <div class="dlg-head">
+      <h2 id="invite-title">Link de convite</h2>
+      <button id="invite-close" type="button" class="icon-btn" aria-label="Fechar"><span data-icon="x"></span></button>
+    </div>
+    <p id="invite-for"></p>
+    <div class="copy-row">
+      <input id="invite-link" readonly aria-label="Link de convite">
+      <button id="invite-copy" type="button" class="btn btn-primary"><span data-icon="copy"></span>Copiar</button>
+    </div>
+    <p class="risk risk-medium"><span data-icon="alert"></span><span>Este link aparece <strong>só agora</strong>
+      e dá acesso à conta até ser usado. Envie por um canal privado (não em canal público).
+      Se perder, gere outro com "Resetar acesso".</span></p>
+    <p id="invite-expires" class="muted"></p>
   </dialog>
 
   <dialog id="dlg-run">

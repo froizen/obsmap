@@ -80,22 +80,17 @@ obsmap: configuração de obsmap.env
 fonte de dados: prometheus (http://127.0.0.1:9099) + zabbix (http://127.0.0.1:9098)
 ```
 
-### A3. Criar usuários (uma vez)
+### A3. Criar o primeiro admin (uma vez)
 
-Ainda no terminal 2. As senhas são pedidas no terminal e precisam ter no mínimo 12 caracteres.
-Banco, auditoria e credenciais ficam em `./data`.
+Ainda no terminal 2. A senha é pedida no terminal e precisa ter no mínimo 12 caracteres. Banco,
+auditoria e credenciais ficam em `./data`.
 
 ```powershell
-obsmap create-user admin --role admin    --groups "*" --actions "*"
-obsmap create-user ana   --role operator --groups web --actions "uptime,disk-usage,service-status,service-restart"
-obsmap create-user leo   --role reader   --groups "web,db"
-obsmap list-users
+obsmap create-user admin --role admin --groups "*" --actions "*"
 ```
 
-- **admin**: vê tudo, aprova pedidos, consulta a auditoria e gerencia usuários.
-- **ana** (operadora): só age em nós do grupo `web` e só com as ações listadas.
-- **leo** (leitor): só olha o mapa dos grupos `web` e `db`. Não executa nada e não precisa de
-  MFA.
+Só o primeiro admin é criado pelo terminal. Os demais usuários você cria pela interface, com
+link de convite (A6).
 
 ### A4. Subir tudo (toda vez)
 
@@ -145,9 +140,40 @@ o painel recusa.
 3. Digite o código de 6 dígitos. Pronto, você está no mapa.
 
 Nos próximos logins, o painel pede só o código. Se perder o celular, rode
-`obsmap reset-totp admin`. Isso também derruba as sessões abertas.
+`obsmap invite admin` no terminal: ele gera um link para você redefinir senha e MFA e derruba as
+sessões abertas.
 
-### A6. Conhecendo o mapa
+### A6. Criar usuários pela interface (convite)
+
+Na aba **Usuários** (só admin), clique em **Novo usuário**:
+
+| Nome | Papel | Grupos | Runbooks |
+|---|---|---|---|
+| `ana` | operador | `web` | `uptime`, `disk-usage`, `service-status`, `service-restart` |
+| `leo` | leitor | `web`, `db` | (leitor não executa) |
+
+Ao criar, aparece um **link de convite**, por exemplo `http://localhost:8000/#convite=...`.
+
+- O link vale 24 h, funciona uma vez só e só aparece nesse momento. Copie e guarde.
+- Abra o link numa **janela anônima**. Ali a pessoa define a **própria senha** e, se for
+  operadora ou admin, cadastra o **MFA**. O admin nunca fica sabendo a senha.
+- Depois disso, ela entra normalmente com usuário, senha e código.
+
+Na mesma aba ficam as outras ações:
+
+- **Editar**: papel, grupos e runbooks. Mudar o papel derruba as sessões da pessoa.
+- **Resetar acesso**: para celular perdido ou senha esquecida. Gera um convite novo, zera o MFA e
+  derruba as sessões.
+- **Revogar sessões**: desloga a pessoa em todos os navegadores.
+- **Desativar**: bloqueia a conta.
+- **Chaves SSH registradas (TOFU)**: as chaves de host dos nós. Esquecer uma chave só se a troca
+  for legítima.
+
+Uma conta criada pela interface **não consegue** cadastrar MFA só com a senha: sem o link, o login
+para em "ative a conta pelo convite". Isso fecha a brecha de alguém que descobriu a senha de um
+operador novo cadastrar o próprio autenticador.
+
+### A7. Conhecendo o mapa
 
 No topo aparece **`ao vivo · prometheus+zabbix`**, e os seis nós aparecem **verdes**.
 
@@ -158,7 +184,7 @@ No topo aparece **`ao vivo · prometheus+zabbix`**, e os seis nós aparecem **ve
   do nó.
 - O botão de **sol/lua** troca o tema.
 
-### A7. Provocando problemas
+### A8. Provocando problemas
 
 Abra um **terceiro terminal** na raiz do projeto. Cada fonte falsa tem seus próprios controles,
 então dá para ver a mesclagem. O `tools/fake_ctl.py` faz as chamadas e mostra o estado depois de
@@ -202,7 +228,7 @@ Como as duas fontes se combinam:
 **Permissões no mapa:** entre como `leo` numa **janela anônima**, para as sessões não se
 misturarem. Ele vê só os grupos permitidos e nenhuma ação.
 
-### A8. Runbook sugerido e aprovação em duas pessoas
+### A9. Runbook sugerido e aprovação em duas pessoas
 
 No modo local os nós não existem de verdade (IPs de documentação, sem credencial SSH). A
 execução passa por todas as regras e falha no fim com *"credencial não configurada"*. Para ver
@@ -212,7 +238,7 @@ o comando rodar de fato, use a demo (parte B).
 2. O cartão ganha o selo **runbook**. Clique nele: o painel do nó mostra **Runbook sugerido**,
    porque o runbook declara em `alerts` que resolve o `InstanceDown`. Para a trigger do Zabbix,
    ele usa o curinga `*Zabbix agent is not available*`.
-3. Entre como **ana** numa janela anônima, cadastre o TOTP dela e peça **Reiniciar serviço**
+3. Entre como **ana** numa janela anônima (conta criada em A6) e peça **Reiniciar serviço**
    (risco alto) em `web-02`. O pedido fica **aguardando aprovação**: nada foi executado, e ana
    não pode aprovar o próprio pedido.
 4. Na janela do **admin**, aba **Execuções**, clique em **Aprovar** (ou **Rejeitar**).
@@ -220,7 +246,7 @@ o comando rodar de fato, use a demo (parte B).
    chamando a API direto, ela recebe 403 em `db-01`, 404 se mandar um IP como alvo e 400 com
    parâmetro fora do permitido (veja `tests/test_manager.py`).
 
-### A9. Auditoria
+### A10. Auditoria
 
 - **No painel:** na aba **Auditoria** do admin, veja logins, falhas, pedidos, aprovações,
   execuções e verificações.
@@ -240,7 +266,7 @@ obsmap verify-audit          # FALHA (linha N): hash da linha não confere
 Copy-Item data\audit.log.bak data\audit.log -Force
 ```
 
-### A10. O painel observando a si mesmo
+### A11. O painel observando a si mesmo
 
 Abra **http://127.0.0.1:9464/metrics** no navegador, ou, no terminal:
 
@@ -253,7 +279,7 @@ Procure por `obsmap_datasource_query_duration_seconds_count`, que mostra uma sé
 `http_server_request_duration_seconds`. O significado de cada uma e os SLOs estão em
 [observabilidade.md](observabilidade.md).
 
-### A11. Variações
+### A12. Variações
 
 - **Só Prometheus ou só Zabbix:** no `obsmap.env`, comente a linha da outra fonte com `#` e
   reinicie o `obsmap serve`. No terminal 1, use
@@ -340,7 +366,7 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
    - **Opcionais, só para o visual:** `kind` (`server`, `vm`, `database`, `web`, `container`,
      `network`, `storage`) escolhe o ícone, e `distro` (`ubuntu`, `debian`, `rocky`,
      `windows-server`...) mostra o nome e a cor da distro.
-2. **Fontes de dados**: Prometheus, Zabbix ou os dois (mesclados por nó, como em A7).
+2. **Fontes de dados**: Prometheus, Zabbix ou os dois (mesclados por nó, como em A8).
    - **Prometheus:** `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
      use `OBSMAP_PROMETHEUS_TOKEN_FILE` (só enviado por https). Para uma CA interna,
      use `OBSMAP_PROMETHEUS_CA_FILE`.
@@ -400,4 +426,6 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
 | `erro de configuração: HTTPS é obrigatório fora de localhost` | `OBSMAP_PUBLIC_URL` com http e host que não é local. |
 | `429 muitas tentativas` | Rate limit de login (5 por usuário / 20 por IP em 15 min). Espere a janela. |
 | Login funciona, mas tudo dá 401 | Cookie bloqueado: no modo local, use `localhost` (não um IP da rede). |
+| Login para em "Ative a conta pelo convite" | Conta criada/resetada pela interface: use o link de convite. Expirou? Admin → Usuários → **Resetar acesso** gera outro (ou `obsmap invite NOME`). |
+| `convite inválido, expirado ou já usado` | O link vale 24 h e uma vez só, e um convite novo invalida o anterior. Peça outro. |
 | `código inválido` no TOTP | Relógio do celular ou do servidor dessincronizado (tolerância de ±30 s), ou código já usado. |

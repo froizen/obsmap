@@ -53,6 +53,7 @@ coletor de um nó e recupere pelo painel (roteiro no [tutorial](docs/tutorial.md
 |---|---|
 | `obsmap create-user NOME --role reader\|operator\|admin --groups a,b --actions x,y` | cria usuário (senha pedida no terminal) |
 | `obsmap list-users` | lista usuários, papéis e permissões |
+| `obsmap invite NOME` | gera link de convite de uso único (a pessoa define senha e MFA); reseta o acesso atual |
 | `obsmap reset-totp NOME` | remove o TOTP e derruba as sessões do usuário |
 | `obsmap verify-audit` | confere a cadeia de hash (sai com código 2 se adulterada) |
 | `obsmap check-config` | valida inventário, ações e credenciais |

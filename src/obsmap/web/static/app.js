@@ -119,7 +119,7 @@ function fmtAgo(ts) {
 }
 
 function show(view) {
-  for (const id of ["view-login", "view-totp", "view-enroll", "view-main"]) {
+  for (const id of ["view-login", "view-totp", "view-enroll", "view-invite", "view-needinvite", "view-main"]) {
     $(`#${id}`).hidden = id !== view;
   }
   $("#nav").hidden = view !== "view-main";
@@ -163,8 +163,9 @@ $("#btn-theme").addEventListener("click", () => {
 function setTab(tab) {
   state.tab = tab;
   for (const b of $$(".nav-btn")) b.classList.toggle("active", b.dataset.tab === tab);
-  for (const t of ["map", "runs", "audit"]) $(`#tab-${t}`).hidden = t !== tab;
+  for (const t of ["map", "runs", "users", "audit"]) $(`#tab-${t}`).hidden = t !== tab;
   if (tab === "runs") loadRuns().catch(() => {});
+  if (tab === "users") loadUsers().catch((e) => flash(e.message));
 }
 
 for (const b of $$(".nav-btn")) b.addEventListener("click", () => setTab(b.dataset.tab));
@@ -186,6 +187,7 @@ async function route() {
   const me = state.me;
   if (!me) return show("view-login");
   if (me.next === "totp") return show("view-totp");
+  if (me.next === "invite") return show("view-needinvite");
   if (me.next === "enroll") {
     const setup = await api("/api/auth/totp/setup", { method: "POST" });
     $("#enroll-secret").textContent = setup.secret;
@@ -201,6 +203,13 @@ async function boot() {
   $("#brand-mark").append(brandMark());
   for (const n of $$("[data-brand]")) n.append(brandMark());
   applyTheme(storedTheme());
+  // Link de convite: o token vem no fragmento (#convite=...), que não vai ao servidor.
+  // Tiramos da barra de endereço na hora (não fica no histórico nem em captura de tela).
+  if (location.hash.startsWith("#convite=")) {
+    const token = decodeURIComponent(location.hash.slice("#convite=".length));
+    history.replaceState(null, "", location.pathname + location.search);
+    return openInvite(token);
+  }
   try {
     applySession(await api("/api/auth/me"));
   } catch {
@@ -243,6 +252,58 @@ for (const [formId, path] of [
   });
 }
 
+// ---------- convite (ativar conta) ----------
+
+async function openInvite(token) {
+  state.inviteToken = token;
+  show("view-invite");
+  const err = $("#invite-error");
+  try {
+    const info = await api("/api/invite/check", { method: "POST", body: { token } });
+    state.inviteInfo = info;
+    $("#invite-intro").textContent =
+      `Conta ${info.username} (${info.role}). Defina sua senha (mínimo ${info.min_password} caracteres)` +
+      (info.mfa_required ? " e cadastre o MFA." : ".");
+    $("#invite-mfa").hidden = !info.mfa_required;
+    $("#form-invite").elements.code.required = info.mfa_required;
+    $("#invite-secret").textContent = info.secret || "";
+    $("#invite-uri").textContent = info.uri || "";
+    $("#form-invite").hidden = false;
+    err.hidden = true;
+  } catch (e) {
+    $("#invite-intro").textContent = "";
+    err.hidden = false;
+    err.replaceChildren(icon("alert"), e.message);
+    $("#invite-to-login").hidden = false;
+  }
+}
+
+$("#form-invite").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  if (f.get("password") !== f.get("password2")) return flash("As senhas não conferem.", "warn");
+  const body = { token: state.inviteToken, password: f.get("password") };
+  if (state.inviteInfo?.mfa_required) body.code = String(f.get("code")).replace(/\s/g, "");
+  try {
+    const r = await api("/api/invite/accept", { method: "POST", body });
+    ev.target.reset();
+    state.inviteToken = null;
+    $("#form-invite").hidden = true;
+    $("#invite-intro").textContent = `Conta ${r.username} ativada. Entre com seu usuário e a senha que você acabou de definir.`;
+    $("#invite-to-login").hidden = false;
+    toast("Conta ativada.", "ok");
+  } catch (e) {
+    flash(e.message);
+  }
+});
+
+$("#invite-to-login").addEventListener("click", () => {
+  $("#invite-to-login").hidden = true;
+  boot().catch((e) => flash(e.message));
+});
+
+$("#btn-needinvite-logout").addEventListener("click", () => $("#btn-logout").click());
+
 $("#btn-logout").addEventListener("click", async () => {
   try {
     await api("/api/auth/logout", { method: "POST" });
@@ -268,6 +329,7 @@ async function loadMain() {
   await loadRuns();
   const isAdmin = state.me.role === "admin";
   $("#nav-audit").hidden = !isAdmin;
+  $("#nav-users").hidden = !isAdmin;
   if (isAdmin) await loadAudit(true);
   setTab("map");
   startPolling();
@@ -1132,5 +1194,235 @@ function handleExpired() {
   flash("Sessão expirada. Entre novamente.", "warn");
   show("view-login");
 }
+
+// ---------- usuários (admin) ----------
+
+const ROLE_LABEL = { reader: "leitor", operator: "operador", admin: "admin" };
+
+function mfaStatus(u) {
+  if (u.role === "reader") return ["não exige", "neutral"];
+  if (u.totp_enabled) return ["ativo", "ok"];
+  if (u.invite_until) return [`convite até ${fmtTime(u.invite_until)}`, "warn"];
+  if (u.self_enroll) return ["cadastra no 1º login", "warn"];
+  return ["sem convite válido", "bad"];
+}
+
+function listText(values) {
+  if (!values.length) return el("span", { class: "muted" }, "nenhum");
+  if (values.includes("*")) return el("span", { class: "chip" }, "todos");
+  return el("span", { class: "chips" }, values.map((v) => el("span", { class: "chip" }, v)));
+}
+
+async function loadUsers() {
+  const users = await api("/api/admin/users");
+  state.users = users;
+  const me = state.me.username;
+  $("#users-body").replaceChildren(
+    ...users.map((u) => {
+      const [mfa, kind] = mfaStatus(u);
+      const self = u.username === me;
+      const buttons = [btn("Editar", "", () => openUserDialog(u))];
+      if (!self) {
+        buttons.push(btn("Resetar acesso", "", () => resetAccess(u)));
+        buttons.push(btn("Revogar sessões", "", () => revokeSessions(u)));
+        buttons.push(
+          u.disabled
+            ? btn("Reativar", "btn-ok", () => patchUser(u, { disabled: false }, "Conta reativada."))
+            : btn("Desativar", "btn-danger", () => {
+                if (confirm(`Desativar ${u.username}? As sessões abertas caem na hora.`)) {
+                  patchUser(u, { disabled: true }, "Conta desativada.");
+                }
+              }),
+        );
+      }
+      return el(
+        "tr",
+        { class: u.disabled ? "row-disabled" : "" },
+        el(
+          "td",
+          {},
+          el("span", { class: "user-cell" }, el("span", { class: "avatar sm" }, u.username.slice(0, 2)),
+            el("span", {}, el("strong", {}, u.username), self ? el("small", { class: "muted" }, " (você)") : null,
+              u.disabled ? el("small", { class: "muted block" }, "desativada") : null)),
+        ),
+        el("td", {}, el("span", { class: `role-badge role-${u.role}` }, ROLE_LABEL[u.role] || u.role)),
+        el("td", {}, el("span", { class: `verif verif-${kind}` }, mfa)),
+        el("td", {}, listText(u.groups)),
+        el("td", {}, u.role === "reader" ? el("span", { class: "muted" }, "-") : listText(u.actions)),
+        el("td", { class: "actions" }, buttons),
+      );
+    }),
+  );
+  await loadHostKeys();
+}
+
+function checkGrid(box, name, options, selected) {
+  const all = selected.includes("*");
+  const items = [["*", "todos (inclui futuros)"], ...options.map((o) => [o, o])];
+  box.replaceChildren(
+    ...items.map(([value, label]) =>
+      el(
+        "label",
+        { class: "check" },
+        el("input", { type: "checkbox", name, value, checked: value === "*" ? all : !all && selected.includes(value) }),
+        label,
+      ),
+    ),
+  );
+  // "todos" desmarca o resto e vice-versa (atribuição: não acumula a cada abertura)
+  box.onchange = (ev) => {
+    if (ev.target.value === "*" && ev.target.checked) {
+      for (const c of box.querySelectorAll("input")) if (c.value !== "*") c.checked = false;
+    } else if (ev.target.checked) {
+      box.querySelector('input[value="*"]').checked = false;
+    }
+  };
+}
+
+function checked(box) {
+  return [...box.querySelectorAll("input:checked")].map((c) => c.value);
+}
+
+function openUserDialog(user = null) {
+  state.editingUser = user;
+  $("#user-title").textContent = user ? `Editar ${user.username}` : "Novo usuário";
+  $("#user-name-wrap").hidden = Boolean(user);
+  $("#user-name").required = !user;
+  $("#user-name").value = "";
+  $("#user-role").value = user?.role || "operator";
+  const groups = Object.keys(state.inventory.groups);
+  const actions = [...new Set([...state.actions.map((a) => a.id), ...(user?.actions || [])])].filter((a) => a !== "*").sort();
+  checkGrid($("#user-groups"), "groups", groups, user?.groups || []);
+  checkGrid($("#user-actions"), "actions", actions, user?.actions || []);
+  $("#user-disabled-wrap").hidden = !user || user.username === state.me.username;
+  $("#user-disabled").checked = Boolean(user?.disabled);
+  $("#user-submit").textContent = user ? "Salvar" : "Criar e gerar convite";
+  syncRoleFields();
+  $("#dlg-user").showModal();
+}
+
+function syncRoleFields() {
+  // leitor não executa nada: esconde a lista de runbooks
+  $("#user-actions-wrap").hidden = $("#user-role").value === "reader";
+}
+$("#user-role").addEventListener("change", syncRoleFields);
+
+$("#form-user").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const user = state.editingUser;
+  const role = $("#user-role").value;
+  const body = {
+    role,
+    groups: checked($("#user-groups")),
+    actions: role === "reader" ? [] : checked($("#user-actions")),
+  };
+  try {
+    if (user) {
+      if (!$("#user-disabled-wrap").hidden) body.disabled = $("#user-disabled").checked;
+      await api(`/api/admin/users/${user.id}`, { method: "PATCH", body });
+      $("#dlg-user").close();
+      toast(`${user.username} atualizado.`, "ok");
+    } else {
+      const created = await api("/api/admin/users", {
+        method: "POST",
+        body: { username: $("#user-name").value.trim().toLowerCase(), ...body },
+      });
+      $("#dlg-user").close();
+      showInvite(created);
+    }
+    await loadUsers();
+  } catch (e) {
+    flash(e.message);
+  }
+});
+for (const id of ["#user-close", "#user-cancel"]) $(id).addEventListener("click", () => $("#dlg-user").close());
+
+function showInvite(user) {
+  $("#invite-for").textContent = `Envie este link para ${user.username} (${ROLE_LABEL[user.role]}). ` +
+    "Ao abrir, a pessoa define a própria senha" + (user.role === "reader" ? "." : " e cadastra o MFA.");
+  $("#invite-link").value = user.invite.url;
+  $("#invite-expires").textContent = `Vale até ${fmtTime(user.invite.expires_at)}, uma vez só.`;
+  $("#dlg-invite").showModal();
+  $("#invite-link").select();
+}
+
+$("#invite-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("#invite-link").value);
+    toast("Link copiado.", "ok", 2500);
+  } catch {
+    $("#invite-link").select();
+    toast("Não deu para copiar automaticamente: use Ctrl+C.", "warn");
+  }
+});
+$("#invite-close").addEventListener("click", () => {
+  $("#invite-link").value = "";
+  $("#dlg-invite").close();
+});
+
+async function resetAccess(u) {
+  const msg = `Resetar o acesso de ${u.username}?\n\nO MFA atual deixa de valer, as sessões abertas caem e ` +
+    "a pessoa só volta a entrar pelo novo link de convite.";
+  if (!confirm(msg)) return;
+  try {
+    showInvite(await api(`/api/admin/users/${u.id}/invite`, { method: "POST" }));
+    await loadUsers();
+  } catch (e) {
+    flash(e.message);
+  }
+}
+
+async function revokeSessions(u) {
+  try {
+    const r = await api(`/api/admin/users/${u.id}/revoke-sessions`, { method: "POST" });
+    toast(`${r.revoked} sessão(ões) de ${u.username} encerrada(s).`, "ok");
+  } catch (e) {
+    flash(e.message);
+  }
+}
+
+async function patchUser(u, body, okMsg) {
+  try {
+    await api(`/api/admin/users/${u.id}`, { method: "PATCH", body });
+    toast(okMsg, "ok");
+    await loadUsers();
+  } catch (e) {
+    flash(e.message);
+  }
+}
+
+$("#btn-user-new").addEventListener("click", () => openUserDialog());
+
+async function loadHostKeys() {
+  const keys = await api("/api/admin/host-keys");
+  $("#hostkeys-empty").hidden = keys.length > 0;
+  $("#hostkeys-body").replaceChildren(
+    ...keys.map((k) =>
+      el(
+        "tr",
+        {},
+        el("td", {}, el("strong", {}, k.node)),
+        el("td", {}, el("code", { class: "wrap" }, k.fingerprint)),
+        el("td", { class: "when" }, fmtAgo(k.first_seen), el("small", {}, fmtTime(k.first_seen))),
+        el(
+          "td",
+          { class: "actions" },
+          btn("Esquecer", "btn-danger", async () => {
+            if (!confirm(`Esquecer a chave de ${k.node}? A próxima conexão registra a chave que o nó apresentar (TOFU).`)) return;
+            try {
+              await api(`/api/admin/host-keys/${encodeURIComponent(k.node)}`, { method: "DELETE" });
+              toast(`Chave de ${k.node} esquecida.`, "ok");
+              await loadHostKeys();
+            } catch (e) {
+              flash(e.message);
+            }
+          }),
+        ),
+      ),
+    ),
+  );
+}
+
+$("#btn-hostkeys-reload").addEventListener("click", () => loadHostKeys().catch((e) => flash(e.message)));
 
 boot().catch((e) => flash(e.message));
