@@ -43,6 +43,9 @@ HOST_MACROS = [
 ]
 
 
+NO_AUTH_METHODS = frozenset({"apiinfo.version", "user.login"})
+
+
 class ApiError(RuntimeError):
     pass
 
@@ -57,7 +60,8 @@ class Zabbix:
         self._id += 1
         headers = {"Content-Type": "application/json-rpc"}
         bearer = auth or self.auth
-        if bearer:
+        # Zabbix 8.0 recusa estes métodos com cabeçalho de autorização (inclusive no re-login)
+        if bearer and method not in NO_AUTH_METHODS:
             headers["Authorization"] = f"Bearer {bearer}"
         body = {"jsonrpc": "2.0", "method": method, "params": params, "id": self._id}
         r = self.http.post(API, json=body, headers=headers)
