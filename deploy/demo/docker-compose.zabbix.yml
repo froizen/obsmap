@@ -88,7 +88,7 @@ services:
         condition: service_completed_successfully
 
   zabbix-setup:
-    image: obsmap:dev            # reaproveita a imagem do painel (Python + httpx)
+    image: ${OBSMAP_IMAGE:-obsmap:dev}   # reaproveita a imagem do painel (Python + httpx)
     pull_policy: never
     entrypoint: ["python", "/setup/setup.py"]
     user: "0:0"                  # grava o token com dono 10001 (painel): precisa de CHOWN
@@ -114,7 +114,7 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
-    image: obsmap:dev
+    image: ${OBSMAP_IMAGE:-obsmap:dev}
     entrypoint: ["true"]
     network_mode: none
     restart: "no"

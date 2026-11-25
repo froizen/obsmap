@@ -1,4 +1,5 @@
-FROM python:3.12-slim AS base
+# versão exata da base (atualizada pelo Dependabot, ver .github/dependabot.yml)
+FROM python:3.12.15-slim-trixie AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

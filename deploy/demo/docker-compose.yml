@@ -9,6 +9,10 @@
 #   docker compose exec -u obsmap web-02 demo-svc stop node_exporter   # web-02 fica vermelho
 #   no painel: web-02 -> "Reiniciar node_exporter" -> Executar         # volta a verde
 #
+# Sem build (imagem publicada pelo CI no GitHub Container Registry):
+#   export OBSMAP_IMAGE=ghcr.io/froizen/obsmap:main
+#   docker compose pull painel && docker compose up -d
+#
 # Com Zabbix também: some docker-compose.zabbix.yml (instruções no início daquele arquivo).
 #
 # As chaves SSH são geradas pelo serviço `keygen` em volumes (nada vai para o git).
@@ -77,7 +81,7 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
-    image: obsmap:dev
+    image: ${OBSMAP_IMAGE:-obsmap:dev}   # imagem publicada: ver "Sem build" no topo
     restart: unless-stopped
     environment:
       OBSMAP_PUBLIC_URL: https://localhost:8443

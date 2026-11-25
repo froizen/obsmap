@@ -106,6 +106,36 @@ obsmap serve                                          # http://localhost:8000
 python tools/fake_ctl.py prometheus down web-02       # provoca um incidente
 ```
 
+## Imagem pronta (GitHub Container Registry)
+
+A cada commit na `main` que passa no CI, e a cada tag `vX.Y.Z`, o workflow `Imagem` publica
+`ghcr.io/froizen/obsmap` (amd64 e arm64):
+
+| Tag | Quando |
+|---|---|
+| `main`, `sha-<commit>` | commit na `main` aprovado pelo CI |
+| `X.Y.Z`, `X.Y`, `latest` | tag de versão |
+
+Junto com a imagem vão a **SBOM** (lista de pacotes, SPDX) e a **proveniência** do build
+(de qual commit e workflow ela saiu). Para ver:
+
+```bash
+docker buildx imagetools inspect ghcr.io/froizen/obsmap:main --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/froizen/obsmap:main --format '{{ json .Provenance }}'
+```
+
+Com o repositório público, a imagem também é **assinada** (cosign keyless, sem chave
+guardada). Para conferir que ela saiu deste repositório e deste workflow:
+
+```bash
+cosign verify ghcr.io/froizen/obsmap:main \
+  --certificate-identity-regexp '^https://github.com/froizen/obsmap/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Para usar na demo sem build: `export OBSMAP_IMAGE=ghcr.io/froizen/obsmap:main`, depois
+`docker compose pull painel && docker compose up -d` em `deploy/demo`.
+
 ## Comandos
 
 | Comando | O que faz |

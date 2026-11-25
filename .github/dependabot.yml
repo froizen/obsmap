@@ -1,0 +1,28 @@
+# Atualizações de dependências por PR (o CI roda em cada uma antes do merge).
+# cooldown: só propõe versões publicadas há pelo menos 14 dias (versão recém-lançada é o
+# alvo preferido de ataques à cadeia de suprimentos e de regressões).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    groups:
+      python: { patterns: ["*"] }
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+
+  - package-ecosystem: docker-compose
+    directory: /deploy/demo
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    groups:
+      actions: { patterns: ["*"] }
