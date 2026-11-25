@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
+import httpx
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from obsmap.actions import load_catalog
+from obsmap.actions import Catalog, load_catalog
 from obsmap.audit import AuditLog
 from obsmap.config import Settings, load_settings
 from obsmap.credentials import load_credentials
@@ -24,6 +27,7 @@ from obsmap.executor.ssh import HostKeyStore, SSHRunner
 from obsmap.executor.winrm import WinRMRunner
 from obsmap.health import HealthService
 from obsmap.inventory import load_inventory
+from obsmap.notify import AuditTranslator, Notifier, build_channels
 from obsmap.security.invites import InviteStore
 from obsmap.security.ratelimit import LoginLimiter
 from obsmap.security.sessions import SessionStore
@@ -41,11 +45,33 @@ STATIC_DIR = Path(__file__).parent / "static"
 log = logging.getLogger("obsmap")
 
 
+def build_notifier(
+    settings: Settings, db: Database, catalog: Catalog, telemetry: Telemetry, **kw: Any
+) -> Notifier | None:
+    """Notificador, se algum canal estiver configurado. `kw` repassa `transport` (testes)."""
+    if not settings.notify.enabled:
+        return None
+
+    def run_info(run_id: str) -> dict[str, Any] | None:
+        row = db.one("SELECT action_id, targets_json FROM runs WHERE id = ?", (run_id,))
+        if row is None:
+            return None
+        return {"action": row["action_id"], "targets": json.loads(row["targets_json"])}
+
+    return Notifier(
+        build_channels(settings.notify, **kw),
+        settings.notify.events,
+        AuditTranslator(settings.public_url, catalog, run_info),
+        telemetry.notifications,
+    )
+
+
 def build_state(
     settings: Settings,
     runners: dict[str, Runner] | None = None,
     datasource: Datasource | None = None,
     telemetry: Telemetry | None = None,
+    notify_transport: httpx.AsyncBaseTransport | None = None,
 ) -> AppState:
     """Monta os objetos da aplicação. `datasource` e `runners` podem ser injetados (testes)."""
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -71,6 +97,9 @@ def build_state(
         telemetry,
     )
     manager.verifier = health.wait_for  # verificação pós-runbook reconsulta a fonte de dados
+    notifier = build_notifier(settings, db, catalog, telemetry, transport=notify_transport)
+    if notifier is not None:
+        audit.listeners.append(notifier.on_audit)
     return AppState(
         settings=settings,
         db=db,
@@ -93,6 +122,7 @@ def build_state(
         health=health,
         telemetry=telemetry,
         invites=InviteStore(db),
+        notifier=notifier,
     )
 
 
@@ -119,6 +149,8 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
                 "métricas expostas", extra={"addr": obs.metrics_addr, "port": obs.metrics_port}
             )
         state.health.start()
+        if state.notifier is not None:
+            state.notifier.start()
         log.info(
             "painel iniciado",
             extra={"version": _version(), "datasource": state.health.view(set())["datasource"]},
@@ -126,6 +158,8 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         yield
         await state.health.stop()
         await state.manager.shutdown()
+        if state.notifier is not None:  # depois do manager: entrega os últimos avisos
+            await state.notifier.stop()
         if metrics_server is not None:
             metrics_server.shutdown()
         state.telemetry.shutdown()

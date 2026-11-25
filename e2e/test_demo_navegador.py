@@ -107,3 +107,12 @@ def test_sem_violacao_de_csp_e_com_cabecalhos(page: Any) -> None:
         page.locator(f'[data-tab="{tab}"]').click()
         page.wait_for_timeout(500)
     assert not errors, errors
+
+
+def test_link_direto_abre_o_no(page: Any) -> None:
+    """Link das notificações e do Alertmanager: #no= aceita o nome ou o valor de um label."""
+    page.goto(URL + "/#no=web-02:9100")  # como viria de {{ .Labels.instance }}
+    expect(page.locator("#panel-title")).to_have_text("web-02", timeout=10_000)
+    expect(page).not_to_have_url(re.compile("#no="))  # o fragmento é consumido
+    page.goto(URL + "/#no=nao-existe")
+    expect(page.locator("#toasts")).to_contain_text("não está no inventário")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -83,6 +84,64 @@ class ZabbixSettings:
             raise ConfigError("OBSMAP_ZABBIX_TIMEOUT fora do intervalo (0, 60]")
 
 
+# Tipos de notificação (OBSMAP_NOTIFY_EVENTS). Alertas da infra NÃO estão aqui de propósito:
+# quem avisa alerta é o Alertmanager/Zabbix; o obsmap avisa o que só ele sabe.
+NOTIFY_EVENTS = frozenset({"approval", "run", "run_failed", "security"})
+DEFAULT_NOTIFY_EVENTS = frozenset({"approval", "run_failed", "security"})
+_CHAT_ID = re.compile(r"-?\d{1,20}|@[A-Za-z0-9_]{5,64}")
+
+
+def https_or_loopback(url: str, what: str) -> None:
+    """Segredo (token, URL de webhook) só trafega por https, exceto para localhost (dev)."""
+    parts = urlsplit(url)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ConfigError(f"{what} precisa ser http(s)://host[...]")
+    if parts.username or parts.password:
+        raise ConfigError(f"{what}: não coloque usuário/senha na URL")
+    if parts.scheme != "https" and parts.hostname not in LOOPBACK_HOSTS:
+        raise ConfigError(f"{what} precisa ser https (http só para localhost)")
+
+
+@dataclass(frozen=True)
+class NotifySettings:
+    """Notificações do que só o obsmap sabe: aprovação pendente, resultado de runbook, segurança."""
+
+    telegram_token_file: Path | None = None  # token do bot (arquivo, como os demais segredos)
+    telegram_chat_id: str = ""  # id numérico do chat/grupo ou @canal
+    telegram_api: str = "https://api.telegram.org"
+    webhook_url_file: Path | None = None  # a URL de webhook (Slack etc.) costuma ser segredo
+    webhook_secret_file: Path | None = None  # opcional: assina o corpo com HMAC-SHA256
+    events: frozenset[str] = DEFAULT_NOTIFY_EVENTS
+    timeout_s: float = 10.0
+
+    @property
+    def enabled(self) -> bool:
+        return self.telegram_token_file is not None or self.webhook_url_file is not None
+
+    def validate(self) -> None:
+        unknown = self.events - NOTIFY_EVENTS
+        if unknown:
+            raise ConfigError(
+                f"OBSMAP_NOTIFY_EVENTS: desconhecido(s) {', '.join(sorted(unknown))} "
+                f"(válidos: {', '.join(sorted(NOTIFY_EVENTS))})"
+            )
+        if (self.telegram_token_file is None) != (not self.telegram_chat_id):
+            raise ConfigError(
+                "Telegram precisa de OBSMAP_NOTIFY_TELEGRAM_TOKEN_FILE e "
+                "OBSMAP_NOTIFY_TELEGRAM_CHAT_ID juntos"
+            )
+        if self.telegram_chat_id and not _CHAT_ID.fullmatch(self.telegram_chat_id):
+            raise ConfigError("OBSMAP_NOTIFY_TELEGRAM_CHAT_ID: use o id numérico ou @canal")
+        if self.telegram_token_file is not None:
+            https_or_loopback(self.telegram_api, "OBSMAP_NOTIFY_TELEGRAM_API")
+        if self.webhook_secret_file is not None and self.webhook_url_file is None:
+            raise ConfigError(
+                "OBSMAP_NOTIFY_WEBHOOK_SECRET_FILE exige OBSMAP_NOTIFY_WEBHOOK_URL_FILE"
+            )
+        if not 0 < self.timeout_s <= 60:
+            raise ConfigError("OBSMAP_NOTIFY_TIMEOUT fora do intervalo (0, 60]")
+
+
 @dataclass(frozen=True)
 class Thresholds:
     """Percentual a partir do qual o nó fica amarelo (warning) no mapa."""
@@ -118,6 +177,7 @@ class Settings:
     thresholds: Thresholds = field(default_factory=Thresholds)
     health_interval_s: int = 10
     observability: ObservabilitySettings = field(default_factory=ObservabilitySettings)
+    notify: NotifySettings = field(default_factory=NotifySettings)
 
     @property
     def db_path(self) -> Path:
@@ -151,6 +211,7 @@ class Settings:
             raise ConfigError("limites de execução inválidos")
         self.prometheus.validate()
         self.zabbix.validate()
+        self.notify.validate()
         if not 2 <= self.health_interval_s <= 300:
             raise ConfigError("OBSMAP_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
         if not 0 <= self.observability.metrics_port <= 65535:
@@ -181,6 +242,13 @@ def _bool(name: str, default: bool) -> bool:
 def _opt_path(name: str) -> Path | None:
     raw = os.environ.get(name)
     return Path(raw) if raw else None
+
+
+def _events(name: str) -> frozenset[str]:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return DEFAULT_NOTIFY_EVENTS
+    return frozenset(e.strip() for e in raw.split(",") if e.strip())
 
 
 def load_settings() -> Settings:
@@ -231,6 +299,17 @@ def load_settings() -> Settings:
             metrics_addr=os.environ.get("OBSMAP_METRICS_ADDR", "127.0.0.1"),
             log_json=_bool("OBSMAP_LOG_JSON", True),
             log_level=os.environ.get("OBSMAP_LOG_LEVEL", "INFO").upper(),
+        ),
+        notify=NotifySettings(
+            telegram_token_file=_opt_path("OBSMAP_NOTIFY_TELEGRAM_TOKEN_FILE"),
+            telegram_chat_id=os.environ.get("OBSMAP_NOTIFY_TELEGRAM_CHAT_ID", "").strip(),
+            telegram_api=os.environ.get(
+                "OBSMAP_NOTIFY_TELEGRAM_API", "https://api.telegram.org"
+            ).rstrip("/"),
+            webhook_url_file=_opt_path("OBSMAP_NOTIFY_WEBHOOK_URL_FILE"),
+            webhook_secret_file=_opt_path("OBSMAP_NOTIFY_WEBHOOK_SECRET_FILE"),
+            events=_events("OBSMAP_NOTIFY_EVENTS"),
+            timeout_s=_float("OBSMAP_NOTIFY_TIMEOUT", 10.0),
         ),
     )
     settings.validate()

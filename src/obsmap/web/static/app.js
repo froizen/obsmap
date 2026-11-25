@@ -335,7 +335,54 @@ async function loadMain() {
   if (isAdmin) await loadAudit(true);
   setTab("map");
   startPolling();
+  applyDeepLink();
 }
+
+// ---------- links diretos ----------
+// Notificações do obsmap, Alertmanager e Zabbix apontam para cá:
+//   #no=<nome do nó>  ou o valor de um label (ex.: #no=web-02:9100 vindo de {{ .Labels.instance }},
+//                      #no=web02.interno vindo de {HOST.HOST} no Zabbix)
+//   #execucao=<id>    abre a execução (ex.: pedido aguardando aprovação)
+// Se ainda não há sessão, o fragmento fica na URL e é aplicado depois do login.
+
+function findNode(value) {
+  const nodes = state.inventory?.nodes || [];
+  return (
+    nodes.find((n) => n.name === value) ||
+    nodes.find((n) => Object.values(n.labels || {}).some((v) => String(v) === value)) ||
+    null
+  );
+}
+
+function applyDeepLink() {
+  const hash = location.hash;
+  if (!state.inventory || !(hash.startsWith("#no=") || hash.startsWith("#execucao="))) return;
+  const [key, raw] = [hash.slice(1, hash.indexOf("=")), hash.slice(hash.indexOf("=") + 1)];
+  let value = "";
+  try {
+    value = decodeURIComponent(raw).trim();
+  } catch {
+    value = "";
+  }
+  history.replaceState(null, "", location.pathname + location.search);
+  if (!value) return;
+  if (key === "no") {
+    const node = findNode(value);
+    if (!node) return flash(`"${value}" não está no inventário (ou você não tem acesso a ele).`);
+    setTab("map");
+    state.selected = node.name;
+    renderMap();
+    renderPanel();
+    $("#panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    setTab("runs");
+    openRun(value).catch((e) => flash(e.message));
+  }
+}
+
+window.addEventListener("hashchange", () => {
+  if (state.me && !$("#view-main").hidden) applyDeepLink();
+});
 
 function nodeHealth(name) {
   return state.health?.nodes?.[name] || { status: "unknown", reasons: [], alerts: [] };

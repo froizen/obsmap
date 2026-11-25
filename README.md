@@ -59,6 +59,11 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
   `/api/v1/alerts`) e Zabbix (API JSON-RPC). As duas podem rodar juntas, mescladas por nó: `up`
   pelo pior caso, métricas da primeira fonte que tiver o valor, alertas somados. Se uma cai, o
   mapa continua com a outra e mostra o aviso de dado parcial.
+- **Notificações do que só o obsmap sabe** (Telegram e webhook): pedido aguardando aprovação,
+  runbook que falhou ou "não normalizou", e eventos de segurança (chave SSH trocada, login
+  bloqueado, novo admin). Os alertas da infra continuam com o Alertmanager/Zabbix, e o link
+  `#no=<nó>` nas mensagens deles abre o nó direto no painel.
+  [Como configurar](docs/tutorial.md#notificações-telegram-e-webhook).
 - **O painel se observa:** métricas OpenTelemetry no formato Prometheus, traces OTLP, logs JSON
   com `trace_id` e SLOs com regras gravadas no Prometheus da demo. Detalhes em
   [docs/observabilidade.md](docs/observabilidade.md).
@@ -147,6 +152,7 @@ Para usar na demo sem build: `export OBSMAP_IMAGE=ghcr.io/froizen/obsmap:main`, 
 | `obsmap verify-audit` | confere a cadeia de hash (sai com código 2 se adulterada) |
 | `obsmap check-config` | valida inventário, ações e credenciais |
 | `obsmap check-datasource` | consulta Prometheus/Zabbix uma vez e mostra o status de cada nó |
+| `obsmap check-notify` | manda uma notificação de teste para cada canal configurado |
 | `obsmap serve [--ssl-certfile/--ssl-keyfile \| --behind-proxy]` | sobe o painel |
 
 ## Configuração (variáveis de ambiente)
@@ -170,6 +176,9 @@ o arquivo. Exemplo comentado: `examples/obsmap.env.local`.
 | `OBSMAP_ZABBIX_TOKEN_FILE` | - | token de API (obrigatório; só por https, exceto localhost) |
 | `OBSMAP_ZABBIX_CA_FILE` / `_VERIFY_TLS` / `_TIMEOUT` | - / `true` / `5` | TLS e tempo limite do Zabbix |
 | `OBSMAP_ZABBIX_HOST_LABEL` | `zabbix_host` | label do inventário com o nome técnico do host |
+| `OBSMAP_NOTIFY_TELEGRAM_TOKEN_FILE` / `_CHAT_ID` | - / - | bot do Telegram (token em arquivo) e chat/grupo |
+| `OBSMAP_NOTIFY_WEBHOOK_URL_FILE` / `_SECRET_FILE` | - / - | webhook JSON (URL em arquivo) e assinatura HMAC opcional |
+| `OBSMAP_NOTIFY_EVENTS` | `approval,run_failed,security` | o que notificar (também `run`) |
 | `OBSMAP_HEALTH_INTERVAL` | `10` | segundos entre atualizações de saúde |
 | `OBSMAP_WARN_CPU` / `_MEMORY` / `_DISK` | `90` | % para o nó ficar amarelo |
 | `OBSMAP_METRICS_PORT` / `OBSMAP_METRICS_ADDR` | `0` (desligado) / `127.0.0.1` | `/metrics` do próprio painel |
@@ -217,6 +226,7 @@ src/obsmap/
   datasources/  base (interface), prometheus, zabbix, composite (as duas juntas)
   health.py                                cache, classificação de saúde e espera pós-execução
   telemetry.py                             OpenTelemetry (métricas, traces, logs JSON)
+  notify.py                                notificações (Telegram, webhook) a partir da auditoria
   security/     users (RBAC), sessions, totp, passwords, ratelimit, invites
   executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, verificação)
   web/          FastAPI, middlewares, rotas, frontend estático

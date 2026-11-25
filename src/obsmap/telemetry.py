@@ -87,6 +87,11 @@ class Telemetry:
             description="Duração das execuções (do início ao fim)",
             explicit_bucket_boundaries_advisory=RUN_BUCKETS,
         )
+        self.notifications = meter.create_counter(
+            "obsmap.notifications",
+            unit="{message}",
+            description="Notificações por canal e resultado (ok, failed, dropped)",
+        )
         self.logins = meter.create_counter(
             "obsmap.auth.logins", unit="{attempt}", description="Tentativas de login por resultado"
         )

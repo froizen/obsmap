@@ -13,6 +13,7 @@ from obsmap.executor.manager import ExecutionManager
 from obsmap.executor.ssh import HostKeyStore
 from obsmap.health import HealthService
 from obsmap.inventory import Inventory
+from obsmap.notify import Notifier
 from obsmap.security.invites import InviteStore
 from obsmap.security.ratelimit import LoginLimiter
 from obsmap.security.sessions import SessionStore
@@ -36,3 +37,4 @@ class AppState:
     health: HealthService
     telemetry: Telemetry
     invites: InviteStore
+    notifier: Notifier | None = None

@@ -186,6 +186,46 @@ def cmd_check_datasource(_args: argparse.Namespace) -> int:
     return asyncio.run(_check_datasource(load_settings()))
 
 
+def _describe_notify(settings: Settings) -> str:
+    n = settings.notify
+    channels = [
+        name
+        for name, on in (("telegram", n.telegram_token_file), ("webhook", n.webhook_url_file))
+        if on is not None
+    ]
+    if not channels:
+        return "nenhuma"
+    return f"{' + '.join(channels)} ({', '.join(sorted(n.events))})"
+
+
+async def _check_notify(settings: Settings) -> int:
+    from obsmap.actions import Catalog
+    from obsmap.notify import AuditTranslator, Notifier, build_channels, sample_notification
+
+    if not settings.notify.enabled:
+        print("notificações: nenhum canal configurado (OBSMAP_NOTIFY_TELEGRAM_* / _WEBHOOK_*)")
+        return 1
+    print(f"eventos: {', '.join(sorted(settings.notify.events))}")
+    notifier = Notifier(
+        build_channels(settings.notify),
+        settings.notify.events,
+        AuditTranslator(settings.public_url, Catalog(actions=[]), lambda _id: None),
+    )
+    ok = True
+    try:
+        for ch in notifier.channels:
+            result = await notifier.deliver(ch, sample_notification(settings.public_url))
+            print(f"[{ch.name}] {'ok' if result == 'ok' else 'FALHA: ' + result}")
+            ok = ok and result == "ok"
+    finally:
+        await notifier.stop()
+    return 0 if ok else 1
+
+
+def cmd_check_notify(_args: argparse.Namespace) -> int:
+    return asyncio.run(_check_notify(load_settings()))
+
+
 def cmd_check_config(_args: argparse.Namespace) -> int:
     settings = load_settings()
     inv = load_inventory(settings.inventory_path)
@@ -196,6 +236,7 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     print(f"ações: {len(cat.actions)}")
     print(f"credenciais: {len(creds.credentials)}")
     print(f"fonte de dados: {' + '.join(_describe_sources(settings)) or 'nenhuma'}")
+    print(f"notificações: {_describe_notify(settings)}")
     if missing:
         print(f"aviso: credenciais referenciadas e não configuradas: {', '.join(missing)}")
     names = {n.name for n in inv.nodes}
@@ -228,6 +269,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     sources = " + ".join(_describe_sources(settings)) or "nenhuma (mapa fica cinza)"
     scheme = "https" if tls else "http"
     print(f"obsmap: fonte de dados: {sources}", file=sys.stderr)
+    print(f"obsmap: notificações: {_describe_notify(settings)}", file=sys.stderr)
     print(f"obsmap: abrindo em {scheme}://{args.host}:{args.port}", file=sys.stderr)
     uvicorn.run(
         "obsmap.web.app:create_app",
@@ -290,6 +332,10 @@ def build_parser() -> argparse.ArgumentParser:
         "check-datasource",
         help="consulta a(s) fonte(s) de dados uma vez e mostra o resultado por nó",
     ).set_defaults(func=cmd_check_datasource)
+
+    sub.add_parser(
+        "check-notify", help="manda uma notificação de teste para cada canal configurado"
+    ).set_defaults(func=cmd_check_notify)
 
     s = sub.add_parser("serve", help="sobe o painel")
     s.add_argument("--host", default="127.0.0.1")

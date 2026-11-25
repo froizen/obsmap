@@ -451,8 +451,11 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
      `obsmap serve --host 0.0.0.0 --behind-proxy --forwarded-allow-ips <IP do proxy>` e defina
      `OBSMAP_PUBLIC_URL=https://obsmap.suaempresa`.
    - **Sem proxy:** rode `obsmap serve --host 0.0.0.0 --ssl-certfile cert.pem --ssl-keyfile key.pem`.
-6. **Valide antes de subir**: `obsmap check-config` e `obsmap check-datasource`.
-7. **Coleta das métricas do painel**: defina `OBSMAP_METRICS_PORT=9464` e crie um job no seu
+6. **Valide antes de subir**: `obsmap check-config`, `obsmap check-datasource` e, se usar
+   notificações, `obsmap check-notify`.
+7. **Notificações** (opcional): Telegram e/ou webhook, ver
+   [Notificações](#notificações-telegram-e-webhook) logo abaixo.
+8. **Coleta das métricas do painel**: defina `OBSMAP_METRICS_PORT=9464` e crie um job no seu
    Prometheus (veja `deploy/demo/prometheus/`).
 
 **Chave de host SSH (TOFU):**
@@ -460,6 +463,75 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
 - Se ela mudar depois, o painel recusa a conexão **antes** de enviar a chave do cliente.
 - Se a troca for legítima (reinstalação), um admin apaga o registro com
   `DELETE /api/admin/host-keys/<nó>`. A ação é auditada.
+
+### Notificações (Telegram e webhook)
+
+O obsmap **não reenvia os alertas da infraestrutura**: quem avisa alerta é o Alertmanager ou o
+Zabbix, que já fazem isso bem (agrupamento, silêncio, escalonamento). Repetir aqui só criaria
+mensagens duplicadas. O obsmap avisa **o que só ele sabe**:
+
+| `OBSMAP_NOTIFY_EVENTS` | Quando | Padrão |
+|---|---|---|
+| `approval` | alguém pediu um runbook de risco alto e precisa de outra pessoa | sim |
+| `run_failed` | runbook falhou, ou rodou e o nó **não normalizou** | sim |
+| `security` | chave SSH de um nó mudou (conexão recusada), login bloqueado por tentativas, novo admin, chave SSH esquecida | sim |
+| `run` | runbook concluído ou "voltou a verde" | não (gera muito volume) |
+
+A mensagem **só avisa**: ela traz um link para o painel, e a aprovação continua lá, com sessão e
+MFA. Ela também nunca leva o comando, os parâmetros nem a saída da execução.
+
+**Telegram:**
+1. No Telegram, fale com o **@BotFather**, mande `/newbot` e siga os passos. Ele devolve o
+   **token** do bot.
+2. Grave o token num arquivo só seu: `data/telegram.token` (no Linux, `chmod 600`).
+3. Adicione o bot ao grupo da equipe (ou mande qualquer mensagem para ele no privado). Depois
+   abra no navegador `https://api.telegram.org/bot<TOKEN>/getUpdates` e copie o número de
+   `"chat":{"id": ...}`. Grupos têm id negativo, por exemplo `-1001234567890`.
+4. No `obsmap.env`:
+   ```
+   OBSMAP_NOTIFY_TELEGRAM_TOKEN_FILE=data/telegram.token
+   OBSMAP_NOTIFY_TELEGRAM_CHAT_ID=-1001234567890
+   ```
+
+**Webhook (Slack, Mattermost, Discord, n8n, ntfy...):**
+- Grave a URL num arquivo (`OBSMAP_NOTIFY_WEBHOOK_URL_FILE`). URL de webhook costuma ser segredo:
+  quem tem a URL posta no seu canal.
+- O corpo é JSON com `event`, `severity`, `title`, `lines`, `url` e `data`, mais um `text`
+  pronto, que o Slack e o Mattermost exibem direto.
+- Opcional: `OBSMAP_NOTIFY_WEBHOOK_SECRET_FILE`. Com ele, cada envio leva
+  `X-Obsmap-Timestamp` e `X-Obsmap-Signature: sha256=<HMAC do "timestamp.corpo">`, para o
+  receptor conferir que veio do obsmap.
+
+**Teste:** `obsmap check-notify` manda uma mensagem de teste para cada canal e mostra `ok` ou o
+motivo da falha. O `serve` também mostra, ao subir, quais canais estão ligados.
+
+### Link do alerta para o obsmap (Alertmanager e Zabbix)
+
+O painel abre direto num nó com `https://obsmap.interno/#no=<nó>`. O `<nó>` pode ser o **nome
+do nó** ou o **valor de um label** dele (`instance`, `zabbix_host`...), então dá para montar o
+link com o que o alerta já tem. Se a pessoa não estiver logada, o link é aplicado depois do
+login.
+
+**Prometheus/Alertmanager:** uma anotação na regra de alerta já aparece em qualquer receptor:
+
+```yaml
+- alert: InstanceDown
+  expr: up == 0
+  annotations:
+    summary: "{{ $labels.instance }} fora do ar"
+    obsmap: "https://obsmap.interno/#no={{ $labels.instance }}"
+```
+
+No template do receptor do Telegram ou do Slack, use `{{ .CommonAnnotations.obsmap }}`.
+
+**Zabbix:** no *Media type* (Telegram, Slack...), acrescente à mensagem do problema:
+
+```
+Abrir no obsmap: https://obsmap.interno/#no={HOST.HOST}
+```
+
+Assim, a mensagem que já chega hoje no seu canal vira o primeiro passo do runbook: um clique
+leva ao nó, com o runbook sugerido para aquele alerta.
 
 ---
 

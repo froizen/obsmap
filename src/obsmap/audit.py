@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -30,6 +31,8 @@ from typing import Any
 
 from obsmap.db import Database
 from obsmap.fsutil import create_private_file
+
+log = logging.getLogger("obsmap.audit")
 
 GENESIS = "0" * 64
 MASK = "***"
@@ -167,6 +170,8 @@ class AuditLog:
         create_private_file(path)
         self._seq, self._last_hash = self._read_tail()
         self._size = path.stat().st_size  # tamanho após a última gravação deste processo
+        # chamados com o registro já gravado (ex.: notificações); erro neles não afeta a gravação
+        self.listeners: list[Callable[[dict[str, Any]], None]] = []
 
     def _read_tail(self) -> tuple[int, str]:
         size = self.path.stat().st_size
@@ -207,7 +212,13 @@ class AuditLog:
                     "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash",
                     (self._seq, self._last_hash),
                 )
-            return record
+        # fora das travas: um ouvinte lento não segura a gravação de ninguém
+        for listener in self.listeners:
+            try:
+                listener(record)
+            except Exception:
+                log.exception("ouvinte da auditoria falhou", extra={"event": event})
+        return record
 
     def page(self, before: int | None = None, limit: int = 50) -> AuditPage:
         """Página do mais recente para o mais antigo. `before` é um offset em bytes."""

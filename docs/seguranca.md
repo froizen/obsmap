@@ -74,6 +74,21 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   painel. A senha padrão do `Admin` é trocada no primeiro `up` e fica num volume que só o
   `zabbix-setup` monta. O Postgres fica numa rede `internal` só do Zabbix.
 
+## Notificações
+
+- Só avisam, nunca agem: não existe "aprovar pelo chat". Aprovar continua exigindo sessão e MFA
+  no painel; um botão no Telegram daria a quem pegasse o celular (ou o bot) o poder de aprovar
+  comandos em servidores.
+- O texto nasce do registro de auditoria, que já passou pelo mascaramento, e não leva comando,
+  parâmetros nem saída. O link aponta para o painel, que exige login.
+- Token do bot e URL do webhook ficam em arquivos e só trafegam por https (http só para
+  localhost). Erros de rede são registrados só pelo tipo: a mensagem do httpx inclui a URL,
+  que no Telegram contém o token.
+- Webhook com segredo opcional: assinatura HMAC-SHA256 de `timestamp.corpo`.
+- Envio em segundo plano com fila limitada, timeout e até 3 tentativas: um canal fora do ar
+  não atrasa execução nem login. Sem redirecionamento HTTP (não levaria o token a outro host).
+- Avisos repetidos (o mesmo login bloqueado, a mesma chave recusada) são agrupados por 15 min.
+
 ## CSRF
 
 Além do `SameSite=Strict`, toda requisição que altera estado exige o cabeçalho `X-CSRF-Token`
