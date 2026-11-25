@@ -1,0 +1,73 @@
+"""Sobe o Prometheus FALSO e o Zabbix FALSO juntos, num terminal só (desenvolvimento).
+
+    python tools/fake_sources.py
+
+    Prometheus falso: http://127.0.0.1:9099   Zabbix falso: http://127.0.0.1:9098
+
+Controle (no navegador ou com curl.exe):
+
+    http://127.0.0.1:9099/control/down/web-02       derruba web-02 no Prometheus
+    http://127.0.0.1:9098/control/down/web-02       derruba web-02 no Zabbix
+    .../control/up/web-02  .../control/cpu/web-01/96  .../control/disk/db-01/93
+    .../control/reset      .../control/state
+
+Use `--only prometheus` ou `--only zabbix` para subir só um. Não use em produção.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import importlib.util
+import sys
+import threading
+from pathlib import Path
+from types import ModuleType
+
+HERE = Path(__file__).parent
+PORTS = {"prometheus": 9099, "zabbix": 9098}
+
+
+def _load(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"não achei tools/{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Prometheus e Zabbix falsos para desenvolvimento")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--only", choices=sorted(PORTS))
+    args = ap.parse_args()
+    servers = []
+    for kind, port in PORTS.items():
+        if args.only and args.only != kind:
+            continue
+        mod = _load(f"fake_{kind}")
+        mod.reset()
+        try:
+            server = mod.Server((args.host, port), mod.Handler)
+        except OSError as exc:
+            raise SystemExit(
+                f"porta {port} ocupada ({exc.strerror}). Já tem um {kind} falso rodando? "
+                "Feche o outro terminal (Ctrl+C) e rode de novo."
+            ) from None
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        print(
+            f"{kind:<10} falso em http://{args.host}:{port}  (controle: /control/down/web-02)",
+            flush=True,
+        )
+    print("Ctrl+C para sair.", flush=True)
+    with contextlib.suppress(KeyboardInterrupt):
+        threading.Event().wait()
+    for s in servers:
+        s.shutdown()
+
+
+if __name__ == "__main__":
+    main()

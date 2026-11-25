@@ -37,9 +37,10 @@ Docker e o uso na sua infra.
 ```bash
 python -m venv .venv && source .venv/Scripts/activate  # Linux/macOS: .venv/bin/activate
 pip install -r requirements-dev.txt && pip install --no-deps -e .
+cp examples/obsmap.env.local obsmap.env               # configuração lida sozinha pelo obsmap
 obsmap create-user admin --role admin --groups '*' --actions '*'
-python tools/fake_prometheus.py &                     # Prometheus falso para desenvolvimento
-OBSMAP_PROMETHEUS_URL=http://127.0.0.1:9099 obsmap serve   # http://localhost:8000
+python tools/fake_sources.py &                        # Prometheus + Zabbix falsos
+obsmap serve                                          # http://localhost:8000
 ```
 
 Demo completa: `cd deploy/demo && docker compose up -d --build` e depois **https://localhost:8443**.
@@ -59,6 +60,10 @@ coletor de um nó e recupere pelo painel (roteiro no [tutorial](docs/tutorial.md
 | `obsmap serve [--ssl-certfile/--ssl-keyfile \| --behind-proxy]` | sobe o painel |
 
 ## Configuração (variáveis de ambiente)
+
+As variáveis podem ir num arquivo **`obsmap.env`** na raiz (formato `CHAVE=valor`, lido
+automaticamente; outro caminho com `obsmap --env-file ...`). Variável definida no ambiente vence
+o arquivo. Exemplo comentado: `examples/obsmap.env.local`.
 
 | Variável | Padrão | Para quê |
 |---|---|---|
@@ -109,7 +114,7 @@ src/obsmap/
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
 deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy
-tools/          fake_prometheus.py e fake_zabbix.py (desenvolvimento sem Docker)
+tools/          fake_sources.py (Prometheus + Zabbix falsos), fake_prometheus.py, fake_zabbix.py
 docs/           tutorial, segurança, observabilidade
 ```
 

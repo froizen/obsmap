@@ -187,13 +187,26 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    """Sem SO_REUSEADDR: no Windows ele deixa dois processos escutarem na mesma porta, e um
+    falso antigo continuaria respondendo no lugar do novo. Aqui, porta ocupada é erro."""
+
+    allow_reuse_address = False
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Zabbix falso para desenvolvimento")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=9098)
     args = ap.parse_args()
     reset()
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    try:
+        server = Server((args.host, args.port), Handler)
+    except OSError as exc:
+        raise SystemExit(
+            f"porta {args.port} ocupada ({exc.strerror}). Já tem outro falso rodando? "
+            "Feche o outro terminal (Ctrl+C) e rode de novo."
+        ) from None
     print(f"Zabbix falso em http://{args.host}:{args.port} (Ctrl+C para sair)")
     print(f"Controle: http://{args.host}:{args.port}/control/down/web-02")
     with contextlib.suppress(KeyboardInterrupt):

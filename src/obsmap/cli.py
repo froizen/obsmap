@@ -14,6 +14,9 @@ from obsmap.audit import AuditLog, verify
 from obsmap.config import LOOPBACK_HOSTS, ConfigError, Settings, load_settings
 from obsmap.credentials import load_credentials
 from obsmap.db import Database
+from obsmap.envfile import EnvFileError
+from obsmap.envfile import find as find_env_file
+from obsmap.envfile import load as load_env_file
 from obsmap.inventory import load_inventory
 from obsmap.security.passwords import WeakPasswordError
 from obsmap.security.sessions import SessionStore
@@ -196,7 +199,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    _ = settings  # já validado (HTTPS obrigatório fora de localhost)
+    # Resumo antes do uvicorn: deixa claro com que configuração o painel subiu.
+    sources = " + ".join(_describe_sources(settings)) or "nenhuma (mapa fica cinza)"
+    scheme = "https" if tls else "http"
+    print(f"obsmap: fonte de dados: {sources}", file=sys.stderr)
+    print(f"obsmap: abrindo em {scheme}://{args.host}:{args.port}", file=sys.stderr)
     uvicorn.run(
         "obsmap.web.app:create_app",
         factory=True,
@@ -214,6 +221,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="obsmap")
+    p.add_argument(
+        "--env-file",
+        help="arquivo CHAVE=valor com a configuração (padrão: ./obsmap.env, se existir)",
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("create-user", help="cria usuário (senha pedida no terminal)")
@@ -278,7 +289,17 @@ def _path(value: str) -> object:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        env_path = find_env_file(args.env_file)
+        if env_path is not None:
+            loaded = load_env_file(env_path)
+            note = (
+                f" ({len(loaded.kept)} já definidas no ambiente valem mais)" if loaded.kept else ""
+            )
+            print(f"obsmap: configuração de {env_path}{note}", file=sys.stderr)
         code: int = args.func(args)
+    except EnvFileError as exc:
+        print(f"erro no arquivo de configuração: {exc}", file=sys.stderr)
+        return 1
     except ConfigError as exc:
         print(f"erro de configuração: {exc}", file=sys.stderr)
         return 1

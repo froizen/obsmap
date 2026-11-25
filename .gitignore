@@ -12,3 +12,5 @@ credentials.yaml
 *.key
 *.pem
 .env
+# Configuração local (pode apontar para caminhos da sua máquina).
+obsmap.env
