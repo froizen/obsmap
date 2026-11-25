@@ -321,6 +321,8 @@ Os três nós da demo são containers Alpine com **node_exporter e SSH de verdad
 
 ### O roteiro do vídeo (alerta → vermelho → runbook → verde)
 
+Roteiro de gravação com tempos e narração: [roteiro-video.md](roteiro-video.md).
+
 ```bash
 # 1. "incidente": o coletor de métricas de web-02 cai
 docker compose exec -u obsmap web-02 demo-svc stop node_exporter

@@ -1,38 +1,98 @@
 # obsmap
 
-Painel **self-hosted** que mostra a infraestrutura num **mapa com saúde em tempo real** (vinda do
-Prometheus ou do Zabbix) e permite executar ações pré-aprovadas nos nós, com auditoria encadeada por hash,
-RBAC e MFA.
+**Mapa vivo da infraestrutura com ação a partir do alerta.** O painel mostra cada servidor com a
+saúde vinda do Prometheus e/ou do Zabbix. Quando um nó fica vermelho, o operador roda um runbook
+aprovado direto nele, e o painel confere sozinho se o nó voltou a verde. Tudo com RBAC, MFA,
+aprovação em duas pessoas e auditoria encadeada por hash.
 
-Status:
-- **Etapa 1 (base segura)**: concluída.
-- **Etapa 2 (observabilidade)**: concluída. Mapa vivo via Prometheus, demo em Docker Compose e
-  painel instrumentado com OpenTelemetry.
-- **Etapa 3 (ação a partir do alerta)**: concluída. Runbooks com alvos permitidos, alertas que
-  resolvem e verificação pós-execução (o painel reconsulta a fonte até o nó voltar a verde),
-  runbook sugerido direto no nó em alerta e Zabbix (API JSON-RPC) como segunda fonte de dados.
+Software **self-hosted**: cada equipe roda na própria infra. Não é um serviço hospedado que
+conecta em servidores de terceiros.
 
-**Comece pelo [tutorial](docs/tutorial.md).** Ele cobre o modo local sem Docker, a demo com
-Docker e o uso na sua infra.
+![Mapa com web-02 fora do ar e o runbook sugerido no painel do nó](docs/img/mapa.png)
 
-## Como funciona
+## O fluxo em 4 passos
+
+1. **Alerta dispara.** O `node_exporter` de `web-02` cai, o Prometheus marca `up=0` e o alerta
+   `InstanceDown` dispara.
+2. **Nó fica vermelho.** O mapa atualiza sozinho e o cartão de `web-02` ganha o selo *runbook*.
+3. **Runbook aprovado.** No painel do nó aparece *Reiniciar node_exporter*, sugerido porque o
+   catálogo diz que ele resolve `InstanceDown`. O operador confirma, e o servidor valida papel,
+   grupo, ação, risco e limites antes de abrir a conexão SSH.
+4. **Nó volta a verde.** Depois de executar, o painel reconsulta a fonte de dados até o nó
+   normalizar (ou até o prazo) e marca a execução como *voltou a verde* ou *não normalizou*.
+
+| Confirmação antes de executar | Execuções, aprovação e verificação |
+|---|---|
+| ![Diálogo de confirmação do runbook](docs/img/confirmar.png) | ![Lista de execuções com aprovação pendente e "voltou a verde"](docs/img/execucoes.png) |
+
+Para ver o fluxo rodando de verdade: [demo com Docker Compose](docs/tutorial.md#b-demo-com-docker-compose)
+(nós Alpine com SSH e `node_exporter` reais). O roteiro do vídeo de 2 minutos está em
+[docs/roteiro-video.md](docs/roteiro-video.md).
+
+## Por que segurança é o centro do projeto
+
+Um painel que executa comandos em servidores é, por definição, um alvo valioso. Os erros comuns
+nesse tipo de ferramenta são previsíveis, e cada um tem uma resposta no código:
+
+| Erro comum | Como o obsmap trata |
+|---|---|
+| Qualquer usuário logado executa qualquer coisa em qualquer servidor | RBAC por papel **e** por grupo de servidores **e** por runbook. Não existe comando livre: só runbooks do catálogo, com parâmetros tipados validados no servidor |
+| O navegador manda IP ou host | O inventário é uma allowlist. O navegador manda só o *nome* do nó; endereço e credencial nunca saem do servidor |
+| Senha de servidor digitada no navegador | Credenciais ficam no servidor (chave SSH ou certificado de curta duração). WinRM só por HTTPS |
+| Sessão em cookie assinado, sem estado | Sessão no servidor (só o SHA-256 do token no banco). Logout, desativação e troca de papel invalidam de verdade |
+| Admin define a senha das pessoas | Convite de uso único (24 h): a pessoa define a própria senha e cadastra o MFA. TOTP obrigatório para operador e admin |
+| Confirmação de "comando perigoso" só no frontend | Política de risco no servidor. Risco alto exige aprovação de **outra pessoa**, inclusive para o admin |
+| Log de auditoria editável e com segredos | Auditoria append-only com hash encadeado, arquivo 0600, segredos mascarados, saída dos comandos guardada só como hash. `obsmap verify-audit` detecta adulteração e truncamento |
+| Throttle de login em memória | Rate limit persistente em SQLite, por usuário e por IP (vale para TOTP e convites) |
+| SSH aceita qualquer chave de host | TOFU registrado; chave diferente derruba a conexão **antes** de enviar a credencial (teste com servidor asyncssh real) |
+| Scripts e estilos inline, CDN externa | CSP `'self'` sem `unsafe-inline`, nenhum asset externo, DOM montado só com `textContent` |
+
+Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/seguranca.md](docs/seguranca.md).
+
+![Aba Usuários: convites, MFA, permissões e chaves SSH registradas](docs/img/usuarios.png)
+
+## Observabilidade (dos servidores e do próprio painel)
+
+- **Fontes de dados** atrás de uma interface `Datasource`: Prometheus (`/api/v1/query` e
+  `/api/v1/alerts`) e Zabbix (API JSON-RPC). As duas podem rodar juntas, mescladas por nó: `up`
+  pelo pior caso, métricas da primeira fonte que tiver o valor, alertas somados. Se uma cai, o
+  mapa continua com a outra e mostra o aviso de dado parcial.
+- **O painel se observa:** métricas OpenTelemetry no formato Prometheus, traces OTLP, logs JSON
+  com `trace_id` e SLOs com regras gravadas no Prometheus da demo. Detalhes em
+  [docs/observabilidade.md](docs/observabilidade.md).
+
+## Arquitetura
 
 ```
- Prometheus ──(PromQL fixo, a cada N s)──> HealthService (cache) ──> /api/health ──> mapa (navegador)
-                                                                                      │
- servidores <──SSH (TOFU) / WinRM (HTTPS)── ExecutionManager <── /api/runs ───────────┘
-                                                │
-                                         audit.log (hash encadeado)
+ Prometheus ─┐
+             ├─(consultas fixas, a cada N s)─> HealthService (cache) ─> /api/health ─> mapa
+ Zabbix ─────┘          ▲                                                    │
+                        │ verificação pós-execução                           │ nome do nó
+                        │                                                    ▼
+ servidores <─SSH (TOFU) / WinRM (HTTPS)── ExecutionManager <─ /api/runs (RBAC, risco, limites)
+                                                 │
+                                          audit.log (hash encadeado)
 ```
 
-- O **inventário** é a allowlist. O navegador só envia o *nome* do nó; endereço e credencial
-  ficam no servidor. `labels.instance` liga o nó ao alvo no Prometheus.
-- O **catálogo de ações** define comandos com parâmetros tipados. Não existe "comando livre".
-  Risco `high` exige a aprovação de **outra pessoa**.
-- O painel é observado pela mesma stack: métricas OTel no formato Prometheus, traces OTLP e
-  logs JSON com `trace_id`. Os SLOs estão em [docs/observabilidade.md](docs/observabilidade.md).
+- **Inventário** (YAML): nós, grupos, tipo, distro e labels que ligam o nó ao Prometheus
+  (`instance`) e ao Zabbix (`zabbix_host`).
+- **Catálogo de runbooks** (YAML): comando com parâmetros tipados, SO, risco, alvos permitidos,
+  alertas que o runbook resolve e verificação pós-execução.
+- **Stack:** Python 3.12, FastAPI, SQLite, asyncssh, pywinrm, argon2, pyotp, OpenTelemetry.
+  Frontend em JavaScript puro (módulos ES, sem framework e sem build), com ícones SVG próprios e
+  tema claro/escuro.
 
-## Início rápido
+## Rodar
+
+**Comece pelo [tutorial](docs/tutorial.md).** Ele cobre três jeitos:
+
+| Modo | Para quê | Comando principal |
+|---|---|---|
+| A. Local, sem Docker | Explorar a interface com Prometheus e Zabbix falsos que você controla | `python tools/fake_sources.py` + `obsmap serve` |
+| B. Demo Docker | O fluxo completo com SSH e métricas reais | `cd deploy/demo && docker compose up -d --build` |
+| C. Sua infra | Apontar para o seu Prometheus/Zabbix e seus servidores | `obsmap serve --ssl-certfile ... --ssl-keyfile ...` |
+
+Início rápido (modo A):
 
 ```bash
 python -m venv .venv && source .venv/Scripts/activate  # Linux/macOS: .venv/bin/activate
@@ -41,11 +101,8 @@ cp examples/obsmap.env.local obsmap.env               # configuração lida sozi
 obsmap create-user admin --role admin --groups '*' --actions '*'
 python tools/fake_sources.py &                        # Prometheus + Zabbix falsos
 obsmap serve                                          # http://localhost:8000
+python tools/fake_ctl.py prometheus down web-02       # provoca um incidente
 ```
-
-Demo completa: `cd deploy/demo && docker compose up -d --build` e depois **https://localhost:8443**.
-Os nós da demo têm SSH de verdade (chaves geradas na hora), então os runbooks executam: derrube o
-coletor de um nó e recupere pelo painel (roteiro no [tutorial](docs/tutorial.md#b-demo-com-docker-compose)).
 
 ## Comandos
 
@@ -99,24 +156,31 @@ pre-commit install
 ```
 
 O CI roda lint, mypy, testes e `pip-audit`, confere que a imagem roda como não-root e **sobe a
-demo inteira**, verificando que o Prometheus coleta os nós e o próprio painel.
+demo inteira**: verifica que o Prometheus coleta os nós e o painel, que o SSH com TOFU funciona e
+que derrubar e reiniciar o coletor de um nó muda o `up` de 1 para 0 e de volta.
 
 ## Estrutura
 
 ```
 src/obsmap/
-  config.py, db.py, audit.py            configuração, SQLite, auditoria encadeada
-  inventory.py, actions.py, credentials.py
-  datasources/  base (interface), prometheus, zabbix
-  health.py                             cache e classificação de saúde
-  telemetry.py                          OpenTelemetry (métricas, traces, logs JSON)
-  security/     users (RBAC), sessions, totp, passwords, ratelimit
-  executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, cancelamento)
+  config.py, envfile.py, db.py, audit.py   configuração, obsmap.env, SQLite, auditoria encadeada
+  inventory.py, actions.py, credentials.py inventário, catálogo de runbooks, credenciais
+  datasources/  base (interface), prometheus, zabbix, composite (as duas juntas)
+  health.py                                cache, classificação de saúde e espera pós-execução
+  telemetry.py                             OpenTelemetry (métricas, traces, logs JSON)
+  security/     users (RBAC), sessions, totp, passwords, ratelimit, invites
+  executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, verificação)
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
 deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy
 tools/          fake_sources.py (Prometheus + Zabbix falsos) e fake_ctl.py (controle deles)
-docs/           tutorial, segurança, observabilidade
+docs/           tutorial, segurança, observabilidade, roteiro do vídeo
 ```
 
-Decisões de segurança: [docs/seguranca.md](docs/seguranca.md).
+## Limitações conhecidas e próximos passos
+
+- Execução em um nó por vez pela interface (a API já aceita vários alvos, com limite).
+- Atualização do mapa por polling; SSE ou push do Alertmanager ficaria mais rápido.
+- O Zabbix foi testado contra um servidor falso que segue a API; falta validar contra um Zabbix
+  real (versão 7/8).
+- Outras limitações e o que já tem mitigação: [docs/seguranca.md](docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
