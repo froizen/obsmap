@@ -374,8 +374,8 @@ arquivos. Para outra versão do Zabbix, defina `ZABBIX_TAG` antes do `up`, por e
 O que o serviço `zabbix-setup` faz sozinho, pela API do Zabbix:
 - troca a senha padrão do `Admin` por uma aleatória;
 - cria os hosts `web-01`, `web-02` e `db-01` com o template oficial *Linux by Zabbix agent*;
-- cria o usuário `obsmap-api`, **só leitura** e só no grupo da demo, e gera o token que o painel
-  usa. O painel nunca usa a conta Admin.
+- cria o usuário `obsmap-api`, **só leitura** e só no grupo da demo, com um papel que libera na
+  API apenas `host.get`, `item.get` e `trigger.get`, e gera o token que o painel usa. O painel nunca usa a conta Admin.
 
 O painel fala com o Zabbix por **HTTPS**. O `keygen` gera uma CA só da demo, assina o
 certificado do `zabbix-web` e descarta a chave da CA. O painel confia só nessa CA
@@ -420,8 +420,12 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
      use `OBSMAP_PROMETHEUS_TOKEN_FILE` (só enviado por https). Para uma CA interna,
      use `OBSMAP_PROMETHEUS_CA_FILE`.
    - **Zabbix (6.0+):**
-     - crie um usuário **só leitura** com acesso aos hosts e gere um **token de API** para ele
-       (*Users → API tokens*);
+     - crie um **papel** (*Users → User roles*) com tipo *User*, **acesso à API ligado** e
+       lista de permissão só com `host.get`, `item.get` e `trigger.get`. No Zabbix 8.0 o
+       acesso à API vem **desligado** por padrão nos papéis, e o papel padrão *User role* não
+       serve;
+     - crie um usuário com esse papel, num grupo com permissão de **leitura** nos hosts, e gere
+       um **token de API** para ele (*Users → API tokens*);
      - grave o token num arquivo 0600;
      - defina `OBSMAP_ZABBIX_URL=https://zabbix.interno/zabbix` (o painel chama
        `<url>/api_jsonrpc.php`) e `OBSMAP_ZABBIX_TOKEN_FILE=/caminho/token`.
@@ -469,6 +473,7 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
 | `erro no arquivo de configuração: linha N` | No `obsmap.env` só valem linhas `OBSMAP_...=valor` ou `OTEL_...=valor`, além de comentários com `#`. |
 | Todos os nós cinza com "sem fonte de dados configurada" | Nenhuma fonte definida: falta o `obsmap.env` (A2) ou as variáveis. |
 | `[zabbix] FALHA: ... Not authorized` no `check-datasource` | Token inválido/expirado, ou o usuário do token sem permissão de leitura nos hosts. |
+| `[zabbix] FALHA: ... No permissions to call "host.get"` | O papel do usuário do token não libera esse método na API. No Zabbix 8.0 o acesso à API vem desligado nos papéis: ligue e libere `host.get`, `item.get` e `trigger.get`. |
 | Com Zabbix, nó cinza mesmo existindo no Zabbix | `labels.zabbix_host` diferente do nome técnico, host desabilitado ou o token não enxerga o host. |
 | Um nó cinza com "sem dados de up" (Prometheus) | `labels.instance` do inventário não bate com o label no Prometheus. |
 | `{"detail":"HTTPS obrigatório"}` | Acesso por IP/nome que não é localhost, sem TLS. Use https ou localhost. |

@@ -8,9 +8,10 @@ Roda no serviço `zabbix-setup` (docker-compose.zabbix.yml), na rede interna, a 
    --entrypoint cat zabbix-setup /admin/password`.
 2. Cria o grupo de hosts e um host por nó da demo, com o template oficial
    "Linux by Zabbix agent" e prazos curtos (para a demo reagir rápido).
-3. Cria o usuário `obsmap-api`: papel "User role" e permissão de **leitura** só no grupo da
-   demo. Gera um token de API para ele e grava em /token/zabbix.token (dono 10001, 0600),
-   que o painel lê. O painel nunca usa a conta Admin.
+3. Cria o usuário `obsmap-api`: papel próprio que só libera na API `host.get`, `item.get` e
+   `trigger.get` (sem interface web) e permissão de **leitura** só no grupo da demo. Gera
+   um token de API para ele e grava em /token/zabbix.token (dono 10001, 0600), que o painel
+   lê. O painel nunca usa a conta Admin.
 """
 
 from __future__ import annotations
@@ -29,6 +30,9 @@ NODES = os.environ.get("DEMO_NODES", "web-01 web-02 db-01").split()
 GROUP = "obsmap-demo"
 TEMPLATE = "Linux by Zabbix agent"
 API_USER = "obsmap-api"
+ROLE = "obsmap leitura"
+# os únicos métodos que o datasource do painel chama (apiinfo.version dispensa token)
+API_METHODS = ["host.get", "item.get", "trigger.get"]
 TOKEN_NAME = "obsmap-demo"  # noqa: S105 (nome do token, não o token)
 # senha de fábrica, pública na documentação do Zabbix: é trocada no primeiro `up`
 DEFAULT_ADMIN_PASSWORD = "zabbix"  # noqa: S105
@@ -176,15 +180,11 @@ def ensure_api_user(z: Zabbix, gid: str) -> str:
                 {"name": "obsmap leitura", "hostgroup_rights": [{"id": gid, "permission": 2}]},
             )["usrgrpids"][0]
         )
+    role = ensure_role(z)
     uid = first(
         z.call("user.get", {"output": ["userid"], "filter": {"username": API_USER}}), "userid"
     )
     if uid is None:
-        role = first(
-            z.call("role.get", {"output": ["roleid"], "filter": {"name": "User role"}}), "roleid"
-        )
-        if role is None:
-            raise SystemExit("zabbix-setup: papel 'User role' não encontrado")
         uid = str(
             z.call(
                 "user.create",
@@ -198,7 +198,30 @@ def ensure_api_user(z: Zabbix, gid: str) -> str:
             )["userids"][0]
         )
         print(f"zabbix-setup: usuário {API_USER} (só leitura) criado")
+    else:
+        z.call("user.update", {"userid": uid, "roleid": role})
     return uid
+
+
+def ensure_role(z: Zabbix) -> str:
+    """Papel próprio: API ligada só para os métodos que o painel chama, sem interface web.
+
+    Desde o Zabbix 8.0 o acesso à API vem desligado por padrão nos papéis (`api.access`),
+    então o papel padrão "User role" não serve. Lista de permissão vale também no 7.0.
+    """
+    rules = {
+        "api.access": 1,
+        "api.mode": 1,  # lista de permissão
+        "api": API_METHODS,
+        "ui.default_access": 0,
+    }
+    rid = first(z.call("role.get", {"output": ["roleid"], "filter": {"name": [ROLE]}}), "roleid")
+    if rid is None:
+        rid = str(z.call("role.create", {"name": ROLE, "type": 1, "rules": rules})["roleids"][0])
+        print(f"zabbix-setup: papel '{ROLE}' criado (API: {', '.join(API_METHODS)})")
+    else:
+        z.call("role.update", {"roleid": rid, "rules": rules})
+    return rid
 
 
 def token_works(z: Zabbix, token: str) -> bool:
