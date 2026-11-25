@@ -121,7 +121,10 @@ def audit(
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     before: Annotated[int | None, Query(ge=0)] = None,
 ) -> dict[str, Any]:
-    page = state.audit.page(before=before, limit=limit)
+    try:
+        page = state.audit.page(before=before, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
     return {"records": page.records, "next": page.next_cursor}
 
 
@@ -199,11 +202,12 @@ def admin_create_user(body: NewUser, state: StateDep, auth: Admin) -> dict[str, 
 
 @router.post("/admin/users/{user_id}/invite")
 def admin_invite(user_id: int, state: StateDep, auth: Admin) -> dict[str, Any]:
-    """Resetar acesso: zera o MFA, derruba as sessões e gera um convite novo. A senha atual
-    continua valendo até o convite ser usado, mas sem MFA a conta não entra (exceto leitor)."""
+    """Resetar acesso: invalida a senha e o MFA, derruba as sessões e gera um convite novo.
+    Até o convite ser usado, a conta não entra (nem leitor, que não usa MFA)."""
     user = _target_user(state, user_id)
     if user.id == auth.user.id:
         raise HTTPException(400, "não é possível resetar o próprio acesso")
+    state.users.invalidate_password(user.id)
     state.users.reset_totp(user.id)
     state.sessions.revoke_all(user.id)
     invite = _invite(state, user, auth.user)

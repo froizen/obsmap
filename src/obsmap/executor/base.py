@@ -11,6 +11,11 @@ from obsmap.inventory import Node
 TargetStatus = Literal["ok", "failed", "timeout", "cancelled", "refused", "error", "truncated"]
 
 
+# Erro ao ler chave/senha: o detalhe (com o caminho do arquivo) fica só no log do servidor;
+# o operador vê esta mensagem, que não revela a estrutura de arquivos do servidor.
+CREDENTIAL_UNREADABLE = "não foi possível ler a credencial deste nó (detalhes no log do servidor)"
+
+
 @dataclass(frozen=True)
 class TargetResult:
     node: str

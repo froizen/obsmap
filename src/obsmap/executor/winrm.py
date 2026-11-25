@@ -7,22 +7,25 @@ andamento; ela termina sozinha pelo `operation_timeout_sec`, e o resultado é de
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any
 
 from obsmap.credentials import SSHKeyCredential, WinRMCredential
-from obsmap.executor.base import CappedBuffer, TargetResult
+from obsmap.executor.base import CREDENTIAL_UNREADABLE, CappedBuffer, TargetResult
 from obsmap.inventory import Node
+
+log = logging.getLogger("obsmap.winrm")
 
 
 def _run_blocking(
-    node: Node, cred: WinRMCredential, command: str, timeout_s: int
+    node: Node, cred: WinRMCredential, password: str, command: str, timeout_s: int
 ) -> tuple[int, bytes, bytes]:
     import winrm  # import tardio: só quem usa Windows paga o custo
 
     session = winrm.Session(
         f"https://{node.address}:{node.effective_port}/wsman",
-        auth=(cred.username, cred.read_password()),
+        auth=(cred.username, password),
         transport=cred.transport,
         server_cert_validation="validate" if cred.verify_tls else "ignore",
         ca_trust_path=str(cred.ca_file) if cred.ca_file else "legacy_requests",
@@ -51,10 +54,20 @@ class WinRMRunner:
 
         if not isinstance(credential, WinRMCredential):
             return result(status="error", error="credencial do nó não é do tipo winrm")
+        # Lida aqui (e não na thread): erro de arquivo não se confunde com erro de rede, que
+        # no requests também é OSError. O detalhe (com caminho) fica só no log do servidor.
+        try:
+            password = credential.read_password()
+        except OSError as exc:
+            log.warning(
+                "credencial WinRM ilegível",
+                extra={"node": node.name, "error": f"{type(exc).__name__}: {exc}"},
+            )
+            return result(status="error", error=CREDENTIAL_UNREADABLE)
         try:
             async with asyncio.timeout(timeout_s + 15):
                 code, raw_out, raw_err = await asyncio.to_thread(
-                    _run_blocking, node, credential, command, timeout_s
+                    _run_blocking, node, credential, password, command, timeout_s
                 )
         except TimeoutError:
             return result(status="timeout", error=f"tempo esgotado ({timeout_s}s)")

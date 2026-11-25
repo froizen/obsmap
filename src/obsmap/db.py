@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from obsmap.fsutil import create_private_file
+from obsmap.fsutil import create_private_file, ensure_private_dir
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -103,7 +103,7 @@ class Database:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(path.parent)
         create_private_file(path)
         self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import time
 from collections.abc import Callable
 from typing import Any
@@ -16,15 +17,20 @@ import asyncssh
 
 from obsmap.credentials import SSHKeyCredential, WinRMCredential
 from obsmap.db import Database
-from obsmap.executor.base import CappedBuffer, TargetResult
+from obsmap.executor.base import CREDENTIAL_UNREADABLE, CappedBuffer, TargetResult
 from obsmap.inventory import Node
 
 CONNECT_TIMEOUT_S = 10
+log = logging.getLogger("obsmap.ssh")
 
 ResultFn = Callable[..., TargetResult]
 
 
 class HostKeyMismatch(Exception):
+    pass
+
+
+class CredentialUnreadable(Exception):
     pass
 
 
@@ -118,6 +124,8 @@ class SSHRunner:
                 return await self._run(node, credential, command, max_output, result)
         except TimeoutError:
             return result(status="timeout", error=f"tempo esgotado ({timeout_s}s)")
+        except CredentialUnreadable:
+            return result(status="error", error=CREDENTIAL_UNREADABLE)
         except HostKeyMismatch:
             return result(
                 status="refused",
@@ -135,15 +143,30 @@ class SSHRunner:
         max_output: int,
         result: ResultFn,
     ) -> TargetResult:
-        passphrase = (
-            cred.passphrase_file.read_text(encoding="utf-8").rstrip("\r\n")
-            if cred.passphrase_file
-            else None
-        )
-        key = asyncssh.read_private_key(cred.key_file, passphrase)
-        client_key: Any = key
-        if cred.certificate_file:
-            client_key = (key, asyncssh.read_certificate(cred.certificate_file))
+        try:
+            passphrase = (
+                cred.passphrase_file.read_text(encoding="utf-8").rstrip("\r\n")
+                if cred.passphrase_file
+                else None
+            )
+        except OSError as exc:
+            log.warning(
+                "credencial SSH ilegível",
+                extra={"node": node.name, "error": f"{type(exc).__name__}: {exc}"},
+            )
+            raise CredentialUnreadable from None
+        try:
+            key = asyncssh.read_private_key(cred.key_file, passphrase)
+            client_key: Any = key
+            if cred.certificate_file:
+                client_key = (key, asyncssh.read_certificate(cred.certificate_file))
+        except (OSError, ValueError) as exc:  # arquivo ausente/ilegível, chave ou senha inválida
+            # o detalhe (com caminho) só no log do servidor, nunca na tela do operador
+            log.warning(
+                "credencial SSH ilegível",
+                extra={"node": node.name, "error": f"{type(exc).__name__}: {exc}"},
+            )
+            raise CredentialUnreadable from None
 
         client: _TOFUClient | None = None
 

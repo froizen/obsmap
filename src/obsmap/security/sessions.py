@@ -9,7 +9,9 @@ from dataclasses import dataclass
 
 from obsmap.db import Database
 
-COOKIE_NAME = "obsmap_session"
+# Prefixo __Host-: o navegador só aceita o cookie com Secure, Path=/ e sem Domain, então um
+# subdomínio (ou um HTTP no mesmo host) não consegue plantar/sobrescrever a sessão.
+COOKIE_NAME = "__Host-obsmap_session"
 
 
 def _hash(token: str) -> str:

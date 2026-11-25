@@ -137,6 +137,13 @@ class Action(_Strict):
                 f"ação {self.id}: placeholders {sorted(fields)} não batem com "
                 f"params {sorted(self.params)}"
             )
+        quoted = _placeholders_in_quotes(self.command, self.os)
+        if quoted:
+            raise ValueError(
+                f"ação {self.id}: placeholder {{{quoted[0]}}} dentro de aspas no comando. "
+                "Tire as aspas: o servidor já faz o quoting de cada parâmetro, e aspas em volta "
+                'anulam esse quoting (ex.: echo "{x}" executaria $(...) vindo do parâmetro)'
+            )
         return self
 
     @property
@@ -179,6 +186,55 @@ def _template_fields(template: str) -> set[str]:
             raise ValueError(f"placeholder inválido: {{{field_name}}}")
         out.add(field_name)
     return out
+
+
+# Família de cada caractere de aspas: abrir com uma e fechar com outra da mesma família.
+_DOUBLE_QUOTES = ('"', chr(0x201C), chr(0x201D), chr(0x201E))
+
+
+def _quote_family(os_name: str, c: str) -> str | None:
+    if os_name == "linux":
+        return {"'": "s", '"': "d", "`": "b"}.get(c)
+    if c == "'" or c in _PS_SINGLE_QUOTES:
+        return "s"
+    if c in _DOUBLE_QUOTES:
+        return "d"
+    return None
+
+
+def _placeholders_in_quotes(template: str, os_name: str) -> list[str]:
+    """Placeholders que aparecem dentro de aspas (ou crase, no shell) no template.
+
+    O valor já chega com quoting próprio (`quote`); dentro de outras aspas esse quoting se
+    perde: em aspas duplas o shell/PowerShell ainda expande $(...), e em aspas simples o
+    valor fecha as aspas do template.
+    """
+    escape = "\\" if os_name == "linux" else "`"
+    bad: list[str] = []
+    state: str | None = None  # família das aspas abertas
+    i = 0
+    while i < len(template):
+        c = template[i]
+        if template.startswith(("{{", "}}"), i):
+            i += 2
+            continue
+        if c == "{":
+            end = template.index("}", i)
+            if state is not None:
+                bad.append(template[i + 1 : end])
+            i = end + 1
+            continue
+        # escape: fora de aspas e dentro de aspas duplas (em aspas simples é literal)
+        if c == escape and state in (None, "d"):
+            i += 2
+            continue
+        family = _quote_family(os_name, c)
+        if state is None and family is not None:
+            state = family
+        elif state is not None and family == state:
+            state = None
+        i += 1
+    return bad
 
 
 def quote(os_name: str, value: str) -> str:

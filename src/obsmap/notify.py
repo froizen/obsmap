@@ -48,6 +48,8 @@ TARGET_STATUS = {
 FAILED_RUN = {"failed", "timeout", "error"}
 QUEUE_SIZE = 200
 DEDUPE_S = 15 * 60
+# Teto geral: nenhuma origem (ex.: ataque gerando eventos) transforma o canal em spam.
+MAX_PER_MINUTE = 20
 BACKOFF_S = (1.0, 4.0)  # espera antes da 2ª e da 3ª tentativa
 MAX_TEXT = 3500  # Telegram aceita 4096; sobra para título e link
 
@@ -249,7 +251,8 @@ class AuditTranslator:
                 title="Login bloqueado por excesso de tentativas",
                 lines=[f"Usuário {actor}, IP {d.get('ip')}."],
                 data={"user": actor, "ip": d.get("ip")},
-                dedupe_key=f"login_blocked:{actor}",
+                # por IP: trocar o nome de usuário a cada tentativa não gera aviso novo
+                dedupe_key=f"login_blocked:{d.get('ip')}",
             )
         ]
 
@@ -474,6 +477,7 @@ class Notifier:
         self._queue: asyncio.Queue[Notification] | None = None
         self._task: asyncio.Task[None] | None = None
         self._last: dict[str, float] = {}
+        self._recent: list[float] = []  # instantes dos últimos envios aceitos (teto/minuto)
 
     # Chamado pela auditoria, de qualquer thread (rotas síncronas rodam num pool de threads).
     def on_audit(self, record: dict[str, Any]) -> None:
@@ -497,6 +501,14 @@ class Notifier:
             if last is not None and now - last < DEDUPE_S:
                 return
             self._last[n.dedupe_key] = now
+            if len(self._last) > 10_000:  # limita a memória
+                self._last = {k: t for k, t in self._last.items() if now - t < DEDUPE_S}
+        self._recent = [t for t in self._recent if now - t < 60]
+        if len(self._recent) >= MAX_PER_MINUTE:
+            self._count("all", "dropped")
+            log.warning("limite de notificações por minuto; descartada", extra={"event": n.event})
+            return
+        self._recent.append(now)
         try:
             self._queue.put_nowait(n)
         except asyncio.QueueFull:

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from obsmap.db import Database
-from obsmap.fsutil import create_private_file
+from obsmap.fsutil import create_private_file, ensure_private_dir
 
 log = logging.getLogger("obsmap.audit")
 
@@ -166,7 +166,7 @@ class AuditLog:
         self.db = db
         self._lock = threading.Lock()  # threads deste processo
         self._lock_path = path.with_name(path.name + ".lock")  # outros processos
-        path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(path.parent)
         create_private_file(path)
         self._seq, self._last_hash = self._read_tail()
         self._size = path.stat().st_size  # tamanho após a última gravação deste processo
@@ -225,6 +225,11 @@ class AuditLog:
         limit = max(1, min(limit, 500))
         size = self.path.stat().st_size
         end = size if before is None else max(0, min(before, size))
+        if 0 < end < size:  # o cursor sempre aponta para o início de uma linha
+            with self.path.open("rb") as f:
+                f.seek(end - 1)
+                if f.read(1) != b"\n":
+                    raise ValueError("cursor de paginação inválido")
         records: list[dict[str, Any]] = []
         last_offset: int | None = None
         for offset, line in _iter_lines_reverse(self.path, end):

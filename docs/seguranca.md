@@ -95,6 +95,31 @@ Além do `SameSite=Strict`, toda requisição que altera estado exige o cabeçal
 (valor guardado na sessão do servidor, comparado em tempo constante). Se o cabeçalho `Origin`
 vier, ele precisa ser a própria origem.
 
+## Revisão de segurança (novembro de 2026)
+
+Revisão do código inteiro com olhar de atacante, depois das etapas 1 a 3, dos convites, do
+Zabbix, das notificações e da publicação da imagem. Cada achado foi corrigido e ganhou um teste
+de regressão em `tests/test_revisao_seguranca.py`.
+
+| # | Gravidade | Achado | Correção |
+|---|---|---|---|
+| 1 | Alta (latente) | O workflow `Imagem` usava `workflow_run` filtrando por `branches: [main]`, que olha só o **nome** da branch: um PR de fork com uma branch chamada `main` dispararia a publicação, com permissão de escrita no registry, usando o código do atacante. Não explorável com o repositório privado | Publica só se o CI veio de um `push` **neste** repositório (`workflow_run.event` e `head_repository`) |
+| 2 | Média | "Resetar acesso" zerava o MFA e as sessões, mas a senha antiga continuava valendo. Leitor não usa MFA: com a senha vazada, continuava entrando | O reset (interface e `obsmap invite`) troca a senha por uma aleatória; a nova vem só pelo convite |
+| 3 | Média | Placeholder dentro de aspas no catálogo (`echo "{x}"`) anula o quoting do servidor: em aspas duplas o shell ainda expande `$(...)` vindo do parâmetro | O catálogo recusa, ao carregar, placeholder dentro de aspas (simples, duplas, crase; aspas tipográficas no PowerShell) |
+| 4 | Média | Cada tentativa num IP já bloqueado gravava uma linha de auditoria: sem login, dava para encher o disco | No máximo uma linha por minuto por IP, com a contagem das tentativas suprimidas |
+| 5 | Baixa | O aviso de "login bloqueado" era agrupado por usuário: trocando o nome a cada tentativa, dava para inundar o Telegram da equipe | Agrupado por IP, e teto geral de 20 avisos por minuto (excedente contado em `obsmap_notifications_total{result="dropped"}`) |
+| 6 | Baixa | Cookie de sessão sem o prefixo `__Host-` | `__Host-obsmap_session`: o navegador só aceita com `Secure`, `Path=/` e sem `Domain`, então um subdomínio não planta sessão |
+| 7 | Baixa | Pasta de dados criada com 0755 (os arquivos dentro já eram 0600) | Criada com 0700. Pasta que já existe não é alterada (pode ser um volume compartilhado) |
+| 8 | Baixa | Erro ao ler a chave SSH ou a senha WinRM mostrava ao operador o caminho do arquivo no servidor | Mensagem genérica na tela; o detalhe fica só no log do servidor |
+| 9 | Baixa | Cursor de paginação da auditoria no meio de uma linha dava erro 500 (só admin) | Erro 400 com mensagem clara |
+
+Conferido e sem problema: CSRF (origem + token em tempo constante), sessões (só o hash no banco,
+token novo após o MFA, expiração ociosa e absoluta), Argon2id com hash fictício contra
+enumeração de usuários, TOTP sem reuso de código, RBAC em todas as rotas e na visibilidade das
+execuções, TOFU antes da autenticação, SSH sem agente/known_hosts/config do usuário, convites
+(hash, uso atômico, expiração), frontend sem `innerHTML` e com CSP estrita, e arquivos de dados
+com 0600 desde a criação.
+
 ## Limitações conhecidas (para resolver depois)
 
 - **Bootstrap pelo terminal**: contas criadas com `obsmap create-user` (o primeiro admin, por
@@ -112,3 +137,9 @@ vier, ele precisa ser a própria origem.
   exportar o elo de tempos em tempos para um lugar externo (syslog remoto ou bucket WORM).
 - **Rate limit de login**: um atacante pode bloquear o login de um usuário específico errando a
   senha de propósito. O bloqueio dura só a janela (15 min) e fica registrado na auditoria.
+- **Listagem de execuções**: o filtro de visibilidade roda no Python, página a página. Para quem
+  não enxerga nenhuma execução, a listagem percorre o histórico inteiro; com histórico muito
+  grande, vale mover o filtro para o SQL.
+- **WinRM com CredSSP**: o transporte `credssp` entrega a credencial completa ao servidor de
+  destino (se ele estiver comprometido, ela pode ser reutilizada). Prefira `kerberos` ou `ntlm`
+  sobre HTTPS.

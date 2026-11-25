@@ -53,7 +53,9 @@ def login(body: LoginBody, request: Request, response: Response, state: StateDep
     ip = client_ip(request)
     username = body.username.lower()
     if state.limiter.is_blocked(username, ip):
-        state.audit.append("auth.login_blocked", username, {"ip": ip})
+        suppressed = state.limiter.blocked_audit(ip)
+        if suppressed is not None:
+            state.audit.append("auth.login_blocked", username, {"ip": ip, "suppressed": suppressed})
         state.telemetry.logins.add(1, {"result": "blocked"})
         raise HTTPException(429, "muitas tentativas; aguarde alguns minutos")
     user = state.users.authenticate(username, body.password)

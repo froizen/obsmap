@@ -148,6 +148,11 @@ class UserStore:
         pw_hash = passwords.hash_password(password)
         self.db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_id))
 
+    def invalidate_password(self, user_id: int) -> None:
+        """Troca a senha por uma aleatória que ninguém conhece (reset de acesso: a senha antiga,
+        talvez vazada, para de valer; a nova vem pelo convite)."""
+        self.set_password(user_id, secrets.token_urlsafe(48))
+
     def set_role(self, user_id: int, role: Role) -> None:
         self.db.execute("UPDATE users SET role = ? WHERE id = ?", (role.value, user_id))
 

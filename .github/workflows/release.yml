@@ -29,8 +29,16 @@ concurrency:
 
 jobs:
   publicar:
-    # na main, só publica o commit que passou no CI
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Na main, só publica o commit que passou no CI E que veio de um push neste repositório.
+    # O filtro `branches: [main]` do workflow_run olha só o NOME da branch: sem as duas
+    # condições abaixo, um PR de fork com uma branch chamada "main" dispararia esta publicação
+    # (com permissão de escrita no registry) usando o código do atacante.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: read

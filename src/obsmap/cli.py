@@ -80,6 +80,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
     if user is None:
         print("usuário não encontrado", file=sys.stderr)
         return 1
+    users.invalidate_password(user.id)  # a senha antiga (talvez vazada) para de valer
     users.reset_totp(user.id)
     users.set_self_enroll(user.id, False)
     SessionStore(db, 0, 0).revoke_all(user.id)

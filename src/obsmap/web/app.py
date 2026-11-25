@@ -25,6 +25,7 @@ from obsmap.executor.base import Runner
 from obsmap.executor.manager import ExecutionManager
 from obsmap.executor.ssh import HostKeyStore, SSHRunner
 from obsmap.executor.winrm import WinRMRunner
+from obsmap.fsutil import ensure_private_dir
 from obsmap.health import HealthService
 from obsmap.inventory import load_inventory
 from obsmap.notify import AuditTranslator, Notifier, build_channels
@@ -74,7 +75,7 @@ def build_state(
     notify_transport: httpx.AsyncBaseTransport | None = None,
 ) -> AppState:
     """Monta os objetos da aplicação. `datasource` e `runners` podem ser injetados (testes)."""
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(settings.data_dir)
     telemetry = telemetry or Telemetry()
     db = Database(settings.db_path)
     users = UserStore(db)
