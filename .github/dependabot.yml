@@ -17,11 +17,20 @@ updates:
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    ignore:
+      # O projeto é Python 3.12 (Dockerfile, CI, mypy, pyproject). Trocar a versão da
+      # linguagem é decisão de projeto, não bump automático: aqui só entram patches 3.12.x.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: docker-compose
     directory: /deploy/demo
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    ignore:
+      # major do Postgres muda o formato dos dados no volume: exige migração, não bump
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
