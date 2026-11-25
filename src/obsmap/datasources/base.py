@@ -22,6 +22,7 @@ class Alert:
     summary: str = ""
     description: str = ""
     active_at: str | None = None
+    source: str = ""  # fonte que gerou o alerta (prometheus, zabbix)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

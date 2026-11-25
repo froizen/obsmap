@@ -145,6 +145,8 @@ class Handler(BaseHTTPRequestHandler):
         length = min(int(self.headers.get("Content-Length") or 0), 1_000_000)
         req = json.loads(self.rfile.read(length) or b"{}")
         rid = req.get("id")
+        if req.get("method") == "apiinfo.version":  # no Zabbix real, chamado sem token
+            return self._json(200, {"jsonrpc": "2.0", "id": rid, "result": "7.0.0-falso"})
         if not (self.headers.get("Authorization") or "").startswith("Bearer "):
             return self._json(200, {"jsonrpc": "2.0", "id": rid, "error": {
                 "code": -32602, "message": "Invalid params.", "data": "Not authorized."}})  # fmt: skip

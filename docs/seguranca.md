@@ -51,6 +51,9 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   API (que podem conter detalhes do Zabbix) vão só para o log do servidor.
 - Host desabilitado, inexistente ou com valores de item velhos (mais de 15 min) vira **sem
   dados**, não verde.
+- `apiinfo.version` (só no `check-datasource`) é chamado **sem** o token, como a API exige.
+- Com Prometheus e Zabbix juntos, o `up` usa o pior caso: basta uma fonte dizer que o nó caiu
+  para ele ficar vermelho. Uma fonte fora do ar vira erro parcial e não apaga a outra.
 
 ## Demo (docker compose)
 

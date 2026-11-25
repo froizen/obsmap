@@ -151,10 +151,6 @@ class Settings:
             raise ConfigError("limites de execução inválidos")
         self.prometheus.validate()
         self.zabbix.validate()
-        if self.prometheus.url and self.zabbix.url:
-            raise ConfigError(
-                "defina só uma fonte de dados: OBSMAP_PROMETHEUS_URL ou OBSMAP_ZABBIX_URL"
-            )
         if not 2 <= self.health_interval_s <= 300:
             raise ConfigError("OBSMAP_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
         if not 0 <= self.observability.metrics_port <= 65535:

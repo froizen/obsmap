@@ -610,7 +610,7 @@ function renderNodeHealth(node) {
             "div",
             { class: "alert-head" },
             el("strong", {}, a.name),
-            el("span", { class: "alert-meta" }, `${a.severity} · ${firing ? "disparado" : "pendente"}`),
+            el("span", { class: "alert-meta" }, [a.source, a.severity, firing ? "disparado" : "pendente"].filter(Boolean).join(" · ")),
           ),
           a.summary ? el("div", {}, a.summary) : null,
           a.description ? el("div", { class: "muted" }, a.description) : null,

@@ -163,37 +163,50 @@ Procure por `http_server_request_duration_seconds`, `obsmap_health_nodes{status=
 `obsmap_health_data_age_seconds` e `obsmap_auth_logins_total`. O que cada uma significa e os SLOs
 estão em [observabilidade.md](observabilidade.md).
 
-### A10. Trocando o Prometheus pelo Zabbix (falso)
+### A10. Zabbix junto com o Prometheus (falsos)
 
-O painel também lê do **Zabbix** (API JSON-RPC). Para ver sem ter um servidor Zabbix, há um
-Zabbix falso, como o Prometheus falso. Pare o painel (Ctrl+C) e, no terminal 1, troque o
-Prometheus falso pelo Zabbix falso:
+O painel também lê do **Zabbix** (API JSON-RPC), sozinho ou **junto com o Prometheus**. Com os
+dois, os dados são mesclados por nó: se qualquer fonte diz que o nó caiu, ele fica vermelho;
+CPU/memória/disco vêm do Prometheus e, se ele não tiver, do Zabbix; os alertas das duas
+aparecem juntos, cada um com a origem (`prometheus` ou `zabbix`).
+
+Num terminal novo (terminal 3), suba o Zabbix falso, deixando o Prometheus falso rodando:
 
 ```powershell
 python tools/fake_zabbix.py                      # Zabbix falso em http://127.0.0.1:9098
 ```
 
-No terminal 2 (a fonte de dados é uma só: tire a variável do Prometheus):
+No terminal do painel, **pare o `obsmap serve` (Ctrl+C)**. Ele só lê as variáveis ao subir.
+Depois acrescente o Zabbix:
 
 ```powershell
-Remove-Item Env:OBSMAP_PROMETHEUS_URL
 "qualquer-token" | Out-File -Encoding ascii data/zabbix-token
 $env:OBSMAP_ZABBIX_URL = "http://127.0.0.1:9098"
 $env:OBSMAP_ZABBIX_TOKEN_FILE = "data/zabbix-token"
+obsmap check-datasource      # consulta as fontes uma vez e mostra o resultado por nó
 obsmap serve
 ```
 
-O topo passa a mostrar `ao vivo · zabbix`. Os comandos de controle são os mesmos, na porta 9098:
+O `check-datasource` deve listar `fontes: prometheus (...), zabbix (...)`, e o topo do painel
+passa a mostrar `ao vivo · prometheus+zabbix`. Os comandos de controle do Zabbix falso são os
+mesmos, na porta 9098:
 
 ```powershell
-curl.exe http://127.0.0.1:9098/control/down/web-02   # agente indisponível: VERMELHO
+curl.exe http://127.0.0.1:9098/control/down/web-02   # agente indisponível no Zabbix: VERMELHO
 curl.exe http://127.0.0.1:9098/control/reset
 ```
 
-Com o web-02 fora, o alerta é a trigger `Linux: Zabbix agent is not available (for 3m)`, e o
-runbook **Reiniciar serviço** aparece como sugerido. Ele declara
-`"*Zabbix agent is not available*"` em `alerts`: o curinga casa com o nome que o template
-do Zabbix usa.
+Com o web-02 fora, o alerta é a trigger `Linux: Zabbix agent is not available (for 3m)` (origem
+`zabbix`), e o runbook **Reiniciar serviço** aparece como sugerido. Ele declara
+`"*Zabbix agent is not available*"` em `alerts`, e o curinga casa com o nome que o template do
+Zabbix usa.
+
+Para usar **só** o Zabbix, tire a variável do Prometheus antes de subir:
+`Remove-Item Env:OBSMAP_PROMETHEUS_URL`.
+
+**Se o painel continuar mostrando só `prometheus`:** o `obsmap serve` foi iniciado antes de
+definir as variáveis, ou num terminal sem elas. Rode `obsmap check-config` no mesmo terminal
+(última linha: `fonte de dados: ...`) e reinicie o `serve`.
 
 ---
 
@@ -270,9 +283,11 @@ Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down 
 2. **Prometheus**: `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
    use `OBSMAP_PROMETHEUS_TOKEN_FILE=/caminho/token` (só é enviado por https). Para uma CA interna,
    use `OBSMAP_PROMETHEUS_CA_FILE`.
-   **Ou Zabbix** (6.0+; use uma das duas fontes, não as duas):
+   **E/ou Zabbix** (6.0+; com as duas, os dados são mesclados por nó, veja A10):
    - crie no Zabbix um usuário **só leitura** com acesso aos hosts e gere um **token de API**
      para ele (*Users → API tokens*). Grave o token num arquivo 0600;
+   - antes de subir o painel, rode `obsmap check-datasource`: ele mostra a versão da API, quantos
+     nós foram encontrados e o status de cada um (bom primeiro teste num Zabbix novo);
    - `OBSMAP_ZABBIX_URL=https://zabbix.interno/zabbix` (o painel chama
      `<url>/api_jsonrpc.php`) e `OBSMAP_ZABBIX_TOKEN_FILE=/caminho/token`;
    - no inventário, `labels.zabbix_host` = nome **técnico** do host no Zabbix (o campo *Host
@@ -310,7 +325,8 @@ depois, o painel recusa a conexão **antes** de enviar a chave do cliente. Se a 
 | `{"detail":"HTTPS obrigatório"}` | Acesso por IP/nome que não é localhost sem TLS. Use https ou localhost. |
 | `erro de configuração: HTTPS é obrigatório fora de localhost` | `OBSMAP_PUBLIC_URL` com http e host que não é local. |
 | Todos os nós cinza com "sem fonte de dados configurada" | `OBSMAP_PROMETHEUS_URL` (ou `OBSMAP_ZABBIX_URL`) não definida no terminal do `serve`. |
-| `defina só uma fonte de dados` | As duas variáveis estão definidas. Remova uma (`Remove-Item Env:OBSMAP_PROMETHEUS_URL`). |
+| Painel continua só com `prometheus` depois de configurar o Zabbix | O `serve` foi iniciado antes das variáveis (ou em outro terminal). Confira com `obsmap check-config` e reinicie o `serve`. |
+| `check-datasource` mostra `[zabbix] FALHA: ... Not authorized` | Token inválido/expirado, ou o usuário do token sem permissão de leitura nos hosts. |
 | Com Zabbix, nó cinza mesmo existindo no Zabbix | `labels.zabbix_host` diferente do nome técnico do host, host desabilitado, ou o token não enxerga o host (permissão do usuário da API). |
 | Um nó cinza com "sem dados de up" | `labels.instance` do inventário não bate com o label no Prometheus. |
 | `429 muitas tentativas` | Rate limit de login (5 por usuário / 20 por IP em 15 min). Espere a janela. |

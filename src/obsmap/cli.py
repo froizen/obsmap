@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import getpass
 import os
 import sys
@@ -10,7 +11,7 @@ from collections.abc import Sequence
 
 from obsmap.actions import load_catalog
 from obsmap.audit import AuditLog, verify
-from obsmap.config import LOOPBACK_HOSTS, ConfigError, load_settings
+from obsmap.config import LOOPBACK_HOSTS, ConfigError, Settings, load_settings
 from obsmap.credentials import load_credentials
 from obsmap.db import Database
 from obsmap.inventory import load_inventory
@@ -92,6 +93,71 @@ def cmd_verify_audit(args: argparse.Namespace) -> int:
     return 2
 
 
+def _describe_sources(settings: Settings) -> list[str]:
+    out = []
+    if settings.prometheus.url:
+        out.append(f"prometheus ({settings.prometheus.url})")
+    if settings.zabbix.url:
+        out.append(f"zabbix ({settings.zabbix.url})")
+    return out
+
+
+async def _check_datasource(settings: Settings) -> int:
+    from obsmap.datasources import build_sources
+    from obsmap.datasources.base import DatasourceError, NodeMetrics
+    from obsmap.datasources.composite import merge
+    from obsmap.datasources.zabbix import ZabbixDatasource
+    from obsmap.health import classify
+
+    inv = load_inventory(settings.inventory_path)
+    sources = build_sources(settings)
+    if not sources:
+        print("nenhuma fonte de dados: defina OBSMAP_PROMETHEUS_URL e/ou OBSMAP_ZABBIX_URL")
+        return 1
+    print("fontes:", ", ".join(_describe_sources(settings)))
+    snaps = []
+    ok = True
+    for ds in sources:
+        try:
+            if isinstance(ds, ZabbixDatasource):
+                try:
+                    print(f"[zabbix] versão da API: {await ds.version()}")
+                except DatasourceError as exc:
+                    print(f"[zabbix] versão da API indisponível: {exc}")
+            snap = await ds.fetch(inv.nodes)
+        except DatasourceError as exc:
+            print(f"[{ds.name}] FALHA: {exc}")
+            ok = False
+            continue
+        finally:
+            await ds.aclose()
+        found = sum(1 for m in snap.metrics.values() if m.up is not None)
+        print(f"[{ds.name}] ok: {found} de {len(inv.nodes)} nós encontrados")
+        for err in snap.partial_errors:
+            print(f"[{ds.name}] aviso (parcial): {err}")
+        snaps.append(snap)
+    if snaps:
+        print()
+        print(f"{'nó':<14}{'status':<10}{'cpu':>6}{'mem':>6}{'disco':>7}  alertas")
+        for node in inv.nodes:
+            m = merge([s.metrics.get(node.name, NodeMetrics()) for s in snaps])
+            status, _ = classify(m, settings.thresholds)
+
+            def pct(v: float | None) -> str:
+                return "-" if v is None else f"{v:.0f}%"
+
+            alerts = ", ".join(f"{a.name} [{a.source}/{a.severity}]" for a in m.alerts) or "-"
+            print(
+                f"{node.name:<14}{status:<10}{pct(m.cpu_pct):>6}{pct(m.memory_pct):>6}"
+                f"{pct(m.disk_pct):>7}  {alerts}"
+            )
+    return 0 if ok else 2
+
+
+def cmd_check_datasource(_args: argparse.Namespace) -> int:
+    return asyncio.run(_check_datasource(load_settings()))
+
+
 def cmd_check_config(_args: argparse.Namespace) -> int:
     settings = load_settings()
     inv = load_inventory(settings.inventory_path)
@@ -101,6 +167,7 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     print(f"inventário: {len(inv.nodes)} nós em {len(inv.groups)} grupos")
     print(f"ações: {len(cat.actions)}")
     print(f"credenciais: {len(creds.credentials)}")
+    print(f"fonte de dados: {' + '.join(_describe_sources(settings)) or 'nenhuma'}")
     if missing:
         print(f"aviso: credenciais referenciadas e não configuradas: {', '.join(missing)}")
     names = {n.name for n in inv.nodes}
@@ -176,6 +243,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check-config", help="valida inventário, ações e credenciais").set_defaults(
         func=cmd_check_config
     )
+
+    sub.add_parser(
+        "check-datasource",
+        help="consulta a(s) fonte(s) de dados uma vez e mostra o resultado por nó",
+    ).set_defaults(func=cmd_check_datasource)
 
     s = sub.add_parser("serve", help="sobe o painel")
     s.add_argument("--host", default="127.0.0.1")

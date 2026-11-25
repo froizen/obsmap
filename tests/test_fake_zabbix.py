@@ -80,3 +80,69 @@ async def test_sem_token_no_cabecalho_e_recusado(fake: str) -> None:
             json={"jsonrpc": "2.0", "method": "host.get", "params": {}, "id": 1},
         )
     assert r.json()["error"]["data"] == "Not authorized."
+
+
+# --- Prometheus + Zabbix juntos -------------------------------------------------------------
+
+
+def _load(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, ROOT / f"tools/{name}.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def both() -> Iterator[tuple[str, str]]:
+    servers = []
+    urls = []
+    for name in ("fake_prometheus", "fake_zabbix"):
+        mod = _load(name)
+        mod.reset()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), mod.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        urls.append(f"http://127.0.0.1:{server.server_address[1]}")
+    yield urls[0], urls[1]
+    for s in servers:
+        s.shutdown()
+
+
+def test_check_datasource_com_as_duas_fontes(
+    both: tuple[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from obsmap import cli
+
+    prom, zbx = both
+    httpx.get(f"{zbx}/control/down/web-02").raise_for_status()  # cai só no Zabbix
+    httpx.get(f"{prom}/control/cpu/web-01/96").raise_for_status()  # CPU alta só no Prometheus
+    token = tmp_path / "token"
+    token.write_text("t", encoding="utf-8")
+    monkeypatch.setenv("OBSMAP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OBSMAP_INVENTORY", str(ROOT / "examples/inventory.yaml"))
+    monkeypatch.setenv("OBSMAP_PROMETHEUS_URL", prom)
+    monkeypatch.setenv("OBSMAP_ZABBIX_URL", zbx)
+    monkeypatch.setenv("OBSMAP_ZABBIX_TOKEN_FILE", str(token))
+    assert cli.main(["check-datasource"]) == 0
+    out = capsys.readouterr().out
+    assert "versão da API: 7.0.0-falso" in out
+    lines = {ln.split()[0]: ln for ln in out.splitlines() if ln.startswith(("web-", "db-"))}
+    assert "down" in lines["web-02"] and "[zabbix/high]" in lines["web-02"]
+    assert "warning" in lines["web-01"] and "[prometheus/warning]" in lines["web-01"]
+    assert " ok " in lines["db-01"]
+
+    assert cli.main(["check-config"]) == 0
+    assert "fonte de dados: prometheus" in capsys.readouterr().out
+
+
+def test_check_datasource_sem_fonte(monkeypatch: pytest.MonkeyPatch) -> None:
+    from obsmap import cli
+
+    monkeypatch.delenv("OBSMAP_PROMETHEUS_URL", raising=False)
+    monkeypatch.delenv("OBSMAP_ZABBIX_URL", raising=False)
+    assert cli.main(["check-datasource"]) == 1

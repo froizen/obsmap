@@ -205,14 +205,25 @@ def test_http_local_aceito_para_desenvolvimento() -> None:
     ZabbixSettings(url="http://127.0.0.1:9098", token_file=Path("t")).validate()
 
 
-def test_so_uma_fonte_de_dados(tmp_path: Path) -> None:
+def test_as_duas_fontes_juntas_viram_composta(tmp_path: Path) -> None:
+    token = tmp_path / "t"
+    token.write_text("t", encoding="utf-8")
     settings = Settings(
         data_dir=tmp_path,
         inventory_path=tmp_path / "i.yaml",
         actions_path=tmp_path / "a.yaml",
         credentials_path=tmp_path / "c.yaml",
         prometheus=PrometheusSettings(url="http://127.0.0.1:9090"),
-        zabbix=ZabbixSettings(url="http://127.0.0.1:9098", token_file=Path("t")),
+        zabbix=ZabbixSettings(url="http://127.0.0.1:9098", token_file=token),
     )
-    with pytest.raises(ConfigError, match="só uma fonte"):
-        settings.validate()
+    settings.validate()
+    ds = build_datasource(settings)
+    assert ds is not None and ds.name == "prometheus+zabbix"
+
+
+async def test_token_nao_vai_no_apiinfo_version(tmp_path: Path) -> None:
+    seen: list[dict[str, Any]] = []
+    ds = _ds(_transport({"apiinfo.version": "8.0.1"}, seen=seen), tmp_path)
+    assert await ds.version() == "8.0.1"
+    await ds.aclose()
+    assert "authorization" not in seen[0]["headers"]

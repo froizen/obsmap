@@ -126,6 +126,7 @@ class PrometheusDatasource:
                     summary=str(ann.get("summary", ""))[:500],
                     description=str(ann.get("description", ""))[:1000],
                     active_at=raw.get("activeAt"),
+                    source=self.name,
                 )
             )
         return out

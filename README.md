@@ -55,6 +55,7 @@ coletor de um nó e recupere pelo painel (roteiro no [tutorial](docs/tutorial.md
 | `obsmap reset-totp NOME` | remove o TOTP e derruba as sessões do usuário |
 | `obsmap verify-audit` | confere a cadeia de hash (sai com código 2 se adulterada) |
 | `obsmap check-config` | valida inventário, ações e credenciais |
+| `obsmap check-datasource` | consulta Prometheus/Zabbix uma vez e mostra o status de cada nó |
 | `obsmap serve [--ssl-certfile/--ssl-keyfile \| --behind-proxy]` | sobe o painel |
 
 ## Configuração (variáveis de ambiente)
@@ -70,7 +71,7 @@ coletor de um nó e recupere pelo painel (roteiro no [tutorial](docs/tutorial.md
 | `OBSMAP_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` / `_VERIFY_TLS` | - / - / `true` | autenticação e TLS do Prometheus |
 | `OBSMAP_PROMETHEUS_INSTANCE_LABEL` | `instance` | label que liga o alvo ao nó |
 | `OBSMAP_PROMETHEUS_TIMEOUT` | `5` | segundos por consulta |
-| `OBSMAP_ZABBIX_URL` | vazio | alternativa ao Prometheus, ex.: `https://zabbix.interno/zabbix` |
+| `OBSMAP_ZABBIX_URL` | vazio | ex.: `https://zabbix.interno/zabbix`; sozinho ou junto com o Prometheus (mesclados por nó) |
 | `OBSMAP_ZABBIX_TOKEN_FILE` | - | token de API (obrigatório; só por https, exceto localhost) |
 | `OBSMAP_ZABBIX_CA_FILE` / `_VERIFY_TLS` / `_TIMEOUT` | - / `true` / `5` | TLS e tempo limite do Zabbix |
 | `OBSMAP_ZABBIX_HOST_LABEL` | `zabbix_host` | label do inventário com o nome técnico do host |

@@ -57,16 +57,14 @@ class ZabbixDatasource:
     ) -> None:
         if settings.token_file is None:
             raise DatasourceError("token do Zabbix não configurado")
-        token = settings.token_file.read_text(encoding="utf-8").strip()
+        # O token vai por requisição (não como padrão do cliente): `apiinfo.version` precisa
+        # ser chamado sem autenticação.
+        self._auth = {"Authorization": f"Bearer {settings.token_file.read_text('utf-8').strip()}"}
         self.settings = settings
         self.label = settings.host_label
         self._client = make_client(
             settings.url,
-            {
-                "Accept": "application/json",
-                "Content-Type": "application/json-rpc",
-                "Authorization": f"Bearer {token}",
-            },
+            {"Accept": "application/json", "Content-Type": "application/json-rpc"},
             settings.timeout_s,
             settings.verify_tls,
             settings.ca_file,
@@ -79,10 +77,11 @@ class ZabbixDatasource:
 
     # --- JSON-RPC ------------------------------------------------------------------------
 
-    async def call(self, method: str, params: dict[str, Any]) -> Any:
+    async def call(self, method: str, params: dict[str, Any] | list[Any], auth: bool = True) -> Any:
         self._id += 1
         body = {"jsonrpc": "2.0", "method": method, "params": params, "id": self._id}
-        payload = await request_json(self._client, "POST", ENDPOINT, json=body)
+        headers = self._auth if auth else {}
+        payload = await request_json(self._client, "POST", ENDPOINT, json=body, headers=headers)
         if not isinstance(payload, dict):
             raise DatasourceError(f"resposta inválida em {method}")
         if "error" in payload:
@@ -93,6 +92,10 @@ class ZabbixDatasource:
         if "result" not in payload:
             raise DatasourceError(f"resposta sem resultado em {method}")
         return payload["result"]
+
+    async def version(self) -> str:
+        """Versão da API (`apiinfo.version`, chamada sem token). Útil para diagnóstico."""
+        return str(await self.call("apiinfo.version", [], auth=False))
 
     def host_name(self, node: Node) -> str:
         return node.labels.get(self.label) or node.name
@@ -175,6 +178,7 @@ class ZabbixDatasource:
                 severity=SEVERITY[priority] if 0 <= priority < len(SEVERITY) else "none",
                 description=str(trig.get("comments") or "")[:1000],
                 active_at=datetime.fromtimestamp(since, UTC).isoformat() if since else None,
+                source=self.name,
             )
             for h in trig.get("hosts") or []:
                 out.setdefault(str(h.get("hostid")), []).append(alert)
