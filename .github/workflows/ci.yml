@@ -40,6 +40,15 @@ jobs:
         run: docker build -t obsmap:ci .
       - name: Imagem roda como não-root
         run: test "$(docker run --rm --entrypoint id obsmap:ci -u)" != "0"
+      - name: Imagem sem pip
+        run: "! docker run --rm --entrypoint python obsmap:ci -m pip --version"
+      - name: Scan de vulnerabilidades (mesma régua da publicação)
+        uses: anchore/scan-action@v6
+        with:
+          image: obsmap:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
 
   demo:
     runs-on: ubuntu-latest

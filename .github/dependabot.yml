@@ -1,6 +1,9 @@
 # Atualizações de dependências por PR (o CI roda em cada uma antes do merge).
 # cooldown: só propõe versões publicadas há pelo menos 14 dias (versão recém-lançada é o
 # alvo preferido de ataques à cadeia de suprimentos e de regressões).
+# Correção de vulnerabilidade não espera: os alertas e PRs de segurança do Dependabot
+# (ligados nas configurações do repositório) não seguem o cooldown, e o scan do grype no
+# CI reprova a imagem com falha alta/crítica que já tenha correção.
 version: 2
 updates:
   - package-ecosystem: pip
