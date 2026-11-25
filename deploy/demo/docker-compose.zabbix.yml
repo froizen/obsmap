@@ -35,7 +35,7 @@ services:
   db-01: *zabbix-node
 
   zabbix-db:
-    image: postgres:17.10-alpine
+    image: postgres:18.6-alpine
     restart: unless-stopped
     environment: *zabbix-db
     volumes:
