@@ -18,7 +18,13 @@ const state = {
   filter: { status: null, text: "" },
   lastStatus: null, // nome -> status da última atualização (para avisar mudanças)
   changed: new Set(),
+  runs: [],
+  runVerif: null, // id -> resultado da verificação já visto (para avisar quando chega)
+  confirm: null, // {node, action} aguardando confirmação no diálogo
 };
+
+const RISK_LABEL = { low: "baixo", medium: "médio", high: "alto" };
+const RISK_ORDER = { low: 0, medium: 1, high: 2 };
 
 const HEALTH_LABEL = {
   ok: "ok",
@@ -372,6 +378,33 @@ function matchesFilter(n) {
   return hay.includes(text);
 }
 
+// Mesma regra do servidor (Action.allows); aqui só decide o que mostrar.
+function actionAllows(a, node) {
+  if (a.os !== node.os) return false;
+  if (!a.targets) return true;
+  return a.targets.groups.includes(node.group) || a.targets.nodes.includes(node.name);
+}
+
+function actionTitle(id) {
+  return state.actions.find((a) => a.id === id)?.title || id;
+}
+
+// Runbooks que declaram resolver algum alerta disparado neste nó. Os que verificam o
+// resultado vêm primeiro, depois os de menor risco.
+function suggestedRunbooks(node) {
+  const firing = new Set((nodeHealth(node.name).alerts || []).filter((a) => a.state === "firing").map((a) => a.name));
+  if (!firing.size) return [];
+  return state.actions
+    .filter((a) => actionAllows(a, node) && (a.alerts || []).some((n) => firing.has(n)))
+    .sort((a, b) => Number(Boolean(b.verify)) - Number(Boolean(a.verify)) || RISK_ORDER[a.risk] - RISK_ORDER[b.risk]);
+}
+
+function verifyText(v) {
+  if (!v) return null;
+  const target = v.expect === "up" ? "volta a responder" : "volta a verde";
+  return `depois de rodar, o painel confere se o nó ${target} (até ${v.timeout_s} s)`;
+}
+
 function nodeIcon(n, lg = false) {
   const h = nodeHealth(n.name);
   const brand = n.distro ? `distro-${n.distro}` : `os-${n.os}`;
@@ -416,6 +449,7 @@ function nodeCard(n) {
   const firing = (h.alerts || []).filter((a) => a.state === "firing").length;
   const selected = state.selected === n.name;
   const meters = [miniBar("CPU", h.cpu_pct), miniBar("MEM", h.memory_pct), miniBar("DSK", h.disk_pct)].filter(Boolean);
+  const hasRunbook = state.me?.role !== "reader" && suggestedRunbooks(n).length > 0;
   return el(
     "button",
     {
@@ -439,7 +473,12 @@ function nodeCard(n) {
       "span",
       { class: "node-foot" },
       distroChip(n),
-      firing ? el("span", { class: "alert-count" }, icon("alert"), `${firing} alerta${firing > 1 ? "s" : ""}`) : null,
+      el(
+        "span",
+        { class: "foot-right" },
+        firing ? el("span", { class: "alert-count" }, icon("alert"), `${firing} alerta${firing > 1 ? "s" : ""}`) : null,
+        hasRunbook ? el("span", { class: "rb-chip", title: "Há runbook para este alerta" }, icon("play"), "runbook") : null,
+      ),
     ),
   );
 }
@@ -560,6 +599,136 @@ function renderNodeHealth(node) {
     }
   }
   $("#panel-health").replaceChildren(...parts);
+  renderSuggest(node);
+}
+
+function renderSuggest(node) {
+  const box = $("#panel-suggest");
+  const list = state.me.role === "reader" ? [] : suggestedRunbooks(node);
+  if (!list.length) return box.replaceChildren();
+  const firing = new Set((nodeHealth(node.name).alerts || []).filter((a) => a.state === "firing").map((a) => a.name));
+  box.replaceChildren(
+    el(
+      "div",
+      { class: "suggest" },
+      el("div", { class: "suggest-head" }, icon("play"), el("strong", {}, list.length > 1 ? "Runbooks sugeridos" : "Runbook sugerido")),
+      list.map((a) => {
+        const matched = a.alerts.filter((n) => firing.has(n)).join(", ");
+        const meta = [`para ${matched}`, `risco ${RISK_LABEL[a.risk]}`];
+        if (a.needs_approval) meta.push("exige aprovação de outra pessoa");
+        return el(
+          "div",
+          { class: "suggest-item" },
+          el(
+            "div",
+            { class: "suggest-text" },
+            el("strong", {}, a.title),
+            el("span", { class: "muted" }, meta.join(" · ")),
+            a.verify ? el("span", { class: "verify-note" }, icon("check"), "verifica o resultado") : null,
+          ),
+          el(
+            "button",
+            { type: "button", class: "btn btn-primary btn-sm", onclick: () => quickRun(node, a) },
+            a.needs_approval ? "Pedir" : "Executar",
+          ),
+        );
+      }),
+    ),
+  );
+}
+
+function quickRun(node, action) {
+  if (Object.keys(action.params).length) {
+    // com parâmetros: usa o formulário completo, já com o runbook escolhido
+    $("#run-action").value = action.id;
+    renderActionFields();
+    $("#form-run").scrollIntoView({ behavior: "smooth", block: "center" });
+    toast("Preencha os parâmetros do runbook e confirme.", "info");
+    return;
+  }
+  openConfirm(node, action);
+}
+
+function openConfirm(node, action) {
+  state.confirm = { node: node.name, action: action.id };
+  $("#confirm-title").textContent = action.needs_approval ? "Pedir execução do runbook" : "Executar runbook";
+  const rows = [
+    ["Nó", node.name],
+    ["Runbook", action.title],
+    ["Risco", RISK_LABEL[action.risk]],
+    ["Aprovação", action.needs_approval ? "outra pessoa precisa aprovar antes de rodar" : "não precisa"],
+    ["Verificação", verifyText(action.verify) || "nenhuma"],
+  ];
+  const parts = [];
+  if (action.description) parts.push(el("p", {}, action.description));
+  parts.push(el("dl", { class: "details" }, rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])));
+  if (node.credential_ok === false) {
+    parts.push(el("p", { class: "risk risk-medium" }, icon("lock"), el("span", {}, "Este nó não tem credencial configurada: a execução vai falhar.")));
+  }
+  parts.push(el("p", { class: "muted" }, "A execução fica registrada na auditoria com seu usuário."));
+  $("#confirm-body").replaceChildren(...parts);
+  $("#confirm-ack-wrap").hidden = action.risk === "low";
+  $("#confirm-ack").checked = false;
+  $("#dlg-confirm").showModal();
+}
+
+$("#form-confirm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const c = state.confirm;
+  const action = state.actions.find((a) => a.id === c?.action);
+  const node = state.inventory.nodes.find((n) => n.name === c?.node);
+  if (!action || !node) return $("#dlg-confirm").close();
+  if (action.risk !== "low" && !$("#confirm-ack").checked) {
+    flash("Confirme que entende o impacto da ação.", "warn");
+    return;
+  }
+  if (await submitRun(node, action, {})) $("#dlg-confirm").close();
+});
+for (const id of ["#confirm-close", "#confirm-cancel"]) {
+  $(id).addEventListener("click", () => $("#dlg-confirm").close());
+}
+
+async function submitRun(node, action, params) {
+  try {
+    const run = await api("/api/runs", {
+      method: "POST",
+      body: { action: action.id, targets: [node.name], params },
+    });
+    let msg;
+    if (run.status === "pending_approval") {
+      msg = `${action.title}: pedido criado. Outra pessoa com permissão precisa aprovar (quem pede não pode aprovar o próprio pedido).`;
+    } else {
+      msg = `${action.title} iniciada em ${node.name}.`;
+      if (action.verify) msg += " Depois o painel confere o resultado.";
+    }
+    flash(msg, "ok");
+    await loadRuns();
+    return true;
+  } catch (e) {
+    flash(e.message);
+    return false;
+  }
+}
+
+function renderNodeRuns(node) {
+  const box = $("#panel-runs");
+  const runs = state.runs.filter((r) => r.targets.includes(node.name)).slice(0, 3);
+  if (!runs.length) return box.replaceChildren();
+  box.replaceChildren(
+    el("h3", { class: "subhead" }, "Execuções recentes neste nó"),
+    el(
+      "div",
+      { class: "node-runs" },
+      runs.map((r) =>
+        el(
+          "button",
+          { type: "button", class: "node-run", onclick: () => openRun(r.id), title: "Ver detalhes" },
+          el("span", { class: "node-run-title" }, actionTitle(r.action), el("small", { class: "muted" }, fmtAgo(r.created_at))),
+          el("span", { class: "node-run-status" }, runStatus(r.status), verifBadge(r.verification)),
+        ),
+      ),
+    ),
+  );
 }
 
 function renderPanel() {
@@ -581,6 +750,7 @@ function renderPanel() {
     el("span", { class: "chip" }, `grupo ${node.group}`),
   );
   renderNodeHealth(node);
+  renderNodeRuns(node);
   const rows = [
     ["Descrição", node.description || "-"],
     ["Tipo", KINDS[node.kind] || node.kind],
@@ -591,7 +761,7 @@ function renderPanel() {
   ];
   for (const [k, v] of rows) details.append(el("dt", {}, k), el("dd", {}, v));
 
-  const available = state.actions.filter((a) => a.os === node.os);
+  const available = state.actions.filter((a) => actionAllows(a, node));
   if (available.length === 0) {
     form.hidden = true;
     $("#panel-noactions").hidden = state.me.role === "reader";
@@ -678,22 +848,7 @@ $("#form-run").addEventListener("submit", async (ev) => {
     const raw = ev.target.elements[name].value;
     params[name] = spec.type === "int" ? Number.parseInt(raw, 10) : raw;
   }
-  try {
-    const run = await api("/api/runs", {
-      method: "POST",
-      body: { action: action.id, targets: [node.name], params },
-    });
-    flash(
-      run.status === "pending_approval"
-        ? `${action.title}: pedido criado. Outra pessoa com permissão precisa aprovar (quem pede não pode aprovar o próprio pedido).`
-        : `${action.title} iniciada em ${node.name}.`,
-      "ok",
-    );
-    $("#run-confirm").checked = false;
-    await loadRuns();
-  } catch (e) {
-    flash(e.message);
-  }
+  if (await submitRun(node, action, params)) $("#run-confirm").checked = false;
 });
 
 // ---------- execuções ----------
@@ -701,6 +856,7 @@ $("#form-run").addEventListener("submit", async (ev) => {
 const STATUS_LABEL = {
   pending_approval: "aguardando aprovação",
   running: "executando",
+  verifying: "verificando",
   succeeded: "sucesso",
   failed: "falhou",
   cancelled: "cancelada",
@@ -709,6 +865,39 @@ const STATUS_LABEL = {
 };
 
 const runStatus = (s) => el("span", { class: `status status-${s}` }, STATUS_LABEL[s] || s);
+
+function verifLabel(v) {
+  const up = (v.expect || []).includes("warning");
+  return {
+    passed: [up ? "voltou a responder" : "voltou a verde", "ok"],
+    failed: ["não normalizou", "bad"],
+    unavailable: ["sem verificação", "neutral"],
+    cancelled: ["verificação cancelada", "neutral"],
+    interrupted: ["verificação interrompida", "neutral"],
+    error: ["erro na verificação", "bad"],
+  }[v.result] || [v.result, "neutral"];
+}
+
+function verifBadge(v) {
+  if (!v) return null;
+  const [text, kind] = verifLabel(v);
+  return el("span", { class: `verif verif-${kind}`, title: "Verificação pós-runbook" }, icon(kind === "ok" ? "check" : kind === "bad" ? "alert" : "clock"), text);
+}
+
+// Avisa quando chega o resultado de uma verificação (o momento "voltou a verde" da demo).
+function notifyVerifications(runs) {
+  const seen = state.runVerif;
+  state.runVerif = Object.fromEntries(runs.map((r) => [r.id, r.verification?.result || r.status]));
+  if (!seen) return;
+  for (const r of runs) {
+    const v = r.verification;
+    if (!v || seen[r.id] === undefined || seen[r.id] === v.result) continue;
+    const [text, kind] = verifLabel(v);
+    const where = r.targets.join(", ");
+    const secs = v.elapsed_s !== undefined ? ` (${Math.round(v.elapsed_s)} s)` : "";
+    toast(`${actionTitle(r.action)} em ${where}: ${text}${secs}`, kind === "ok" ? "ok" : kind === "bad" ? "error" : "info", 9000);
+  }
+}
 
 async function runVerb(id, verb) {
   try {
@@ -731,6 +920,10 @@ async function loadRuns() {
     if (e.status === 401) return handleExpired();
     throw e;
   }
+  state.runs = runs;
+  notifyVerifications(runs);
+  const node = selectedNode();
+  if (node) renderNodeRuns(node);
   const me = state.me.username;
   const canApprove = state.me.role !== "reader";
   let waitingMe = 0;
@@ -749,17 +942,17 @@ async function loadRuns() {
           el("span", { class: "muted waiting", title: "Ações que exigem aprovação precisam de uma segunda pessoa, mesmo para admin." }, "aguardando outra pessoa aprovar"),
         );
       }
-      if ((r.status === "running" || r.status === "pending_approval") && (r.requester === me || state.me.role === "admin")) {
+      if (["running", "verifying", "pending_approval"].includes(r.status) && (r.requester === me || state.me.role === "admin")) {
         buttons.push(btn("Cancelar", "btn-danger", () => runVerb(r.id, "cancel")));
       }
       return el(
         "tr",
         { class: needsMe ? "needs-me" : "" },
         el("td", { class: "when" }, fmtAgo(r.created_at), el("small", {}, fmtTime(r.created_at))),
-        el("td", {}, el("strong", {}, r.action)),
+        el("td", {}, el("strong", {}, actionTitle(r.action)), el("small", { class: "muted block" }, r.action)),
         el("td", {}, r.targets.join(", ")),
         el("td", {}, r.requester || "", r.approver ? el("small", { class: "muted" }, ` · aprov. ${r.approver}`) : null),
-        el("td", {}, runStatus(r.status)),
+        el("td", {}, el("div", { class: "status-wrap" }, runStatus(r.status), verifBadge(r.verification))),
         el("td", { class: "actions" }, buttons),
       );
     }),
@@ -773,7 +966,7 @@ async function loadRuns() {
 
 async function openRun(id) {
   const run = await api(`/api/runs/${encodeURIComponent(id)}`);
-  $("#dlg-title").replaceChildren(`${run.action} `, runStatus(run.status));
+  $("#dlg-title").replaceChildren(`${actionTitle(run.action)} `, runStatus(run.status));
   const parts = [
     el(
       "p",
@@ -822,6 +1015,24 @@ async function openRun(id) {
     );
   }
   if (!run.results.length) parts.push(el("p", { class: "muted" }, "Ainda sem resultados."));
+  if (run.status === "verifying") {
+    parts.push(el("p", { class: "risk risk-low" }, icon("clock"), el("span", {}, "Comandos concluídos. Conferindo na fonte de dados se o nó normalizou...")));
+  }
+  const v = run.verification;
+  if (v) {
+    const [text, kind] = verifLabel(v);
+    const nodes = Object.entries(v.nodes || {}).map(([n, s]) => `${n}: ${HEALTH_LABEL[s] || s}`);
+    parts.push(
+      el(
+        "div",
+        { class: `verify-box verif-${kind}` },
+        el("h3", {}, icon(kind === "ok" ? "check" : kind === "bad" ? "alert" : "clock"), `Verificação: ${text}`),
+        nodes.length ? el("p", {}, `Estado final: ${nodes.join(", ")}`) : null,
+        v.elapsed_s !== undefined ? el("p", { class: "muted" }, `Conferido em ${v.elapsed_s} s (prazo de ${v.timeout_s} s).`) : null,
+        v.result === "unavailable" ? el("p", { class: "muted" }, "Sem fonte de dados configurada: não foi possível conferir.") : null,
+      ),
+    );
+  }
   $("#dlg-body").replaceChildren(...parts);
   $("#dlg-run").showModal();
 }

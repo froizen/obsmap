@@ -8,8 +8,9 @@ Status:
 - **Etapa 1 (base segura)**: concluída.
 - **Etapa 2 (observabilidade)**: concluída. Mapa vivo via Prometheus, demo em Docker Compose e
   painel instrumentado com OpenTelemetry.
-- **Etapa 3 (ação a partir do alerta)**: a fazer. Runbooks completos, verificação pós-execução
-  e Zabbix.
+- **Etapa 3 (ação a partir do alerta)**: em andamento. Feito: runbooks com alvos permitidos,
+  alertas que resolvem e verificação pós-execução (o painel reconsulta a fonte até o nó voltar
+  a verde), e runbook sugerido direto no nó em alerta. Falta: Zabbix como segunda fonte.
 
 **Comece pelo [tutorial](docs/tutorial.md).** Ele cobre o modo local sem Docker, a demo com
 Docker e o uso na sua infra.

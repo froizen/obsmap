@@ -199,10 +199,18 @@ docker compose exec -u obsmap web-02 demo-svc stop node_exporter
 #    ~20 s: o alerta InstanceDown dispara (aparece no painel do nó)
 ```
 
-2. No painel, clique em **web-02** → ação **Reiniciar node_exporter** → marque *Entendo o
-   impacto* → **Executar**.
-3. Em *Execuções → Detalhes* aparece a saída (`node_exporter iniciado (pid ...)`). Na coleta
-   seguinte o nó volta a **verde** e o aviso `web-02: fora do ar → ok` aparece.
+2. O cartão de web-02 ganha o selo **runbook**. Clique nele: o painel do nó mostra
+   **Runbook sugerido → Reiniciar node_exporter** (porque o runbook declara que resolve o
+   alerta `InstanceDown`). Clique em **Executar**, confira o resumo (nó, risco, verificação),
+   marque *Entendo o impacto* e confirme.
+3. Em *Execuções recentes neste nó* o status passa por **executando → verificando**. Depois de
+   rodar, o servidor **reconsulta o Prometheus** até o nó voltar a verde (prazo de 90 s).
+4. Quando volta, aparecem os avisos `web-02: fora do ar → ok` e
+   `Reiniciar node_exporter em web-02: voltou a verde (12 s)`, e a execução ganha o selo
+   **voltou a verde**. Tudo fica na auditoria (`run.requested`, `run.finished`, `run.verified`).
+
+Se o nó não normalizar no prazo, a execução termina com **não normalizou**: o comando rodou,
+mas o problema continua, e o painel não finge que resolveu.
 
 **Aprovação em duas pessoas na demo:** crie um operador
 (`docker compose exec -it painel obsmap create-user ana --role operator --groups '*' --actions '*'`),
@@ -230,15 +238,20 @@ Para encerrar: `docker compose down` (mantém os dados) ou `docker compose down 
 2. **Prometheus**: `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
    use `OBSMAP_PROMETHEUS_TOKEN_FILE=/caminho/token` (só é enviado por https). Para uma CA interna,
    use `OBSMAP_PROMETHEUS_CA_FILE`.
-3. **Credenciais** (para executar ações): copie `examples/credentials.example.yaml` para
+3. **Runbooks** (`OBSMAP_ACTIONS`): veja os comentários de `examples/actions.yaml`. Além de
+   comando, parâmetros e risco, cada runbook pode declarar `targets` (onde pode rodar),
+   `alerts` (que alertas resolve, para o painel sugerir) e `verify` (conferir depois se o nó
+   voltou a `ok` ou a `up`). `obsmap check-config` avisa se um runbook cita grupo ou nó
+   inexistente.
+4. **Credenciais** (para executar ações): copie `examples/credentials.example.yaml` para
    `data/credentials.yaml` e aponte para a chave SSH do usuário de serviço. No servidor alvo,
    esse usuário precisa de `sudo -n` só para os comandos do catálogo.
-4. **TLS**: atrás de um proxy (nginx, Caddy, Traefik), rode
+5. **TLS**: atrás de um proxy (nginx, Caddy, Traefik), rode
    `obsmap serve --host 0.0.0.0 --behind-proxy --forwarded-allow-ips <IP do proxy>` e defina
    `OBSMAP_PUBLIC_URL=https://obsmap.suaempresa`. Sem proxy:
    `obsmap serve --host 0.0.0.0 --ssl-certfile cert.pem --ssl-keyfile key.pem`.
-5. **Valide antes de subir**: `obsmap check-config`.
-6. **Coleta das métricas do painel**: `OBSMAP_METRICS_PORT=9464` e um job no seu Prometheus
+6. **Valide antes de subir**: `obsmap check-config`.
+7. **Coleta das métricas do painel**: `OBSMAP_METRICS_PORT=9464` e um job no seu Prometheus
    (veja `deploy/demo/prometheus/`).
 
 Primeira execução via SSH num host novo: a chave de host é **registrada** (TOFU). Se ela mudar

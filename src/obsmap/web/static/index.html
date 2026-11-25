@@ -110,6 +110,8 @@
                 <button id="panel-close" type="button" class="icon-btn" aria-label="Fechar painel" title="Fechar (Esc)"><span data-icon="x"></span></button>
               </div>
               <p id="panel-status" class="status-banner"></p>
+              <div id="panel-suggest"></div>
+              <div id="panel-runs"></div>
               <div id="panel-health"></div>
               <h3 class="subhead">Detalhes</h3>
               <dl id="panel-details" class="details"></dl>
@@ -170,6 +172,23 @@
   </main>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <dialog id="dlg-confirm" aria-labelledby="confirm-title">
+    <form id="form-confirm">
+      <div class="dlg-head">
+        <h2 id="confirm-title">Executar runbook</h2>
+        <button id="confirm-close" type="button" class="icon-btn" aria-label="Fechar"><span data-icon="x"></span></button>
+      </div>
+      <div id="confirm-body"></div>
+      <label id="confirm-ack-wrap" class="check" hidden>
+        <input id="confirm-ack" type="checkbox"> Entendo o impacto desta ação
+      </label>
+      <div class="dlg-actions">
+        <button id="confirm-cancel" type="button" class="btn">Cancelar</button>
+        <button type="submit" class="btn btn-primary"><span data-icon="play"></span>Executar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-run">
     <div class="dlg-head">

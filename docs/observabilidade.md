@@ -47,6 +47,7 @@ interna.
 | `obsmap_health_nodes` | gauge | `status`: quantos nós em cada estado |
 | `obsmap_runs_total` | contador | `action`, `status` |
 | `obsmap_run_duration_seconds` | histograma | `action`, `status` |
+| `obsmap_run_verifications_total` | contador | `action`, `result` (`passed`, `failed`, `unavailable`, `cancelled`, `error`) |
 | `obsmap_auth_logins_total` | contador | `result` (`success`/`bad_password`/`bad_totp`/`blocked`) |
 
 O rótulo de rota é sempre o template. Caminhos desconhecidos viram `unmatched`, para que um

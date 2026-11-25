@@ -263,3 +263,63 @@ def test_inventario_indica_no_sem_credencial(tmp_path: Path) -> None:
         nodes = c.get("/api/inventory").json()["nodes"]
     st.db.close()
     assert nodes and all(n["credential_ok"] is False for n in nodes)
+
+
+# --- etapa 3: runbook com verificação, de ponta a ponta pela API ------------------------
+
+
+class UpDS:
+    name = "fake"
+
+    async def fetch(self, nodes: list[Node]) -> Any:
+        from obsmap.datasources.base import NodeMetrics, Snapshot
+
+        return Snapshot({n.name: NodeMetrics(up=True) for n in nodes})
+
+    async def aclose(self) -> None:
+        pass
+
+
+def test_runbook_verifica_pela_api(tmp_path: Path) -> None:
+    actions = tmp_path / "actions.yaml"
+    actions.write_text(
+        "actions:\n"
+        "  - id: fix\n"
+        "    title: Corrigir\n"
+        "    os: linux\n"
+        "    command: corrigir\n"
+        "    alerts: [InstanceDown]\n"
+        "    targets: {groups: [web]}\n"
+        "    verify: {expect: ok, timeout_s: 10}\n",
+        encoding="utf-8",
+    )
+    creds = tmp_path / "credentials.yaml"
+    creds.write_text("credentials:\n  linux-padrao: {type: ssh_key, username: u, key_file: /x}\n")
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        inventory_path=EXAMPLES / "inventory.yaml",
+        actions_path=actions,
+        credentials_path=creds,
+        health_interval_s=2,
+    )
+    st = build_state(settings, runners={"linux": FakeRunner()}, datasource=UpDS())
+    otp = _mfa_user(st, "op", Role.OPERATOR, groups=["*"], actions=["*"])
+    with TestClient(create_app(state=st), base_url=BASE) as c:
+        csrf = _login(c, "op", otp)
+        h = {"X-CSRF-Token": csrf}
+        view = c.get("/api/actions").json()[0]
+        assert view["alerts"] == ["InstanceDown"] and view["verify"]["expect"] == "ok"
+        # fora dos alvos permitidos: recusado no servidor
+        r = c.post("/api/runs", json={"action": "fix", "targets": ["db-01"]}, headers=h)
+        assert r.status_code == 403
+        run = c.post("/api/runs", json={"action": "fix", "targets": ["web-02"]}, headers=h).json()
+        for _ in range(200):
+            run = c.get(f"/api/runs/{run['id']}").json()
+            if run["verification"]:
+                break
+            time.sleep(0.02)
+    st.db.close()
+    assert run["status"] == "succeeded"
+    assert run["verification"]["result"] == "passed"
+    assert run["verification"]["nodes"] == {"web-02": "ok"}
+    assert "run.verified" in (tmp_path / "data" / "audit.log").read_text(encoding="utf-8")

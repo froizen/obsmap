@@ -17,6 +17,16 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 | 11 | Supply chain / container | `requirements*.txt` com versões fixadas; `pip-audit` no CI; imagem roda como UID 10001 | CI |
 | 12 | Host key TOFU | `validate_host_public_key` roda na troca de chaves, antes da autenticação. Chave diferente da registrada derruba a conexão. `~/.ssh/known_hosts`, `~/.ssh/config`, o agente SSH e o GSSAPI não são usados. Para trocar uma chave legitimamente, um admin a esquece via API (ação auditada) | `test_ssh::test_chave_trocada_recusa_antes_de_autenticar` (servidor asyncssh real; confere que a autenticação nem começou) |
 
+## Runbooks (etapa 3)
+
+- `targets` restringe onde um runbook roda e é conferido **no servidor** (o frontend só esconde
+  o que não se aplica). Vale também na aprovação, porque ela refaz a validação completa.
+- A sugestão de runbook no nó em alerta é só conveniência de interface: executar continua
+  exigindo papel, permissão no grupo e na ação, confirmação e, se for risco alto, aprovação.
+- A verificação pós-execução usa a mesma fonte de dados e as mesmas consultas fixas do mapa.
+  Ela não aceita PromQL do runbook nem do navegador. O resultado (incluindo "não normalizou")
+  é gravado na execução e na auditoria (`run.verified`).
+
 ## Fonte de dados (Prometheus)
 
 - O navegador **nunca** envia PromQL. As consultas são constantes no servidor, e o casamento com
