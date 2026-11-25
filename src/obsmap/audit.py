@@ -7,6 +7,10 @@ reordenar uma linha quebra a cadeia. Truncar o final é detectado comparando com
 
 Valores sensíveis são mascarados antes de gravar. Saída de comandos nunca é gravada,
 só tamanho e hash.
+
+Mais de um processo grava no mesmo arquivo (o painel e o CLI, ex.: `obsmap create-user` com
+o painel no ar). Cada gravação pega uma trava de arquivo entre processos e, se o arquivo
+mudou desde a última gravação deste processo, relê o último elo do disco antes de encadear.
 """
 
 from __future__ import annotations
@@ -15,8 +19,10 @@ import hashlib
 import json
 import os
 import re
+import sys
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -110,6 +116,33 @@ def _iter_lines_reverse(path: Path, end: int, block: int = 8192) -> Iterator[tup
             yield 0, head
 
 
+@contextmanager
+def _process_lock(path: Path) -> Iterator[None]:
+    """Trava exclusiva entre processos (arquivo `<auditoria>.lock`, 0600)."""
+    create_private_file(path)
+    fd = os.open(path, os.O_RDWR)
+    try:
+        if sys.platform == "win32":  # só desenvolvimento; produção roda em Linux
+            import msvcrt
+
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # tenta por até ~10 s
+            try:
+                yield
+            finally:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 @dataclass(frozen=True)
 class AuditPage:
     records: list[dict[str, Any]]
@@ -128,10 +161,12 @@ class AuditLog:
     def __init__(self, path: Path, db: Database | None = None) -> None:
         self.path = path
         self.db = db
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # threads deste processo
+        self._lock_path = path.with_name(path.name + ".lock")  # outros processos
         path.parent.mkdir(parents=True, exist_ok=True)
         create_private_file(path)
         self._seq, self._last_hash = self._read_tail()
+        self._size = path.stat().st_size  # tamanho após a última gravação deste processo
 
     def _read_tail(self) -> tuple[int, str]:
         size = self.path.stat().st_size
@@ -143,7 +178,10 @@ class AuditLog:
     def append(
         self, event: str, actor: str | None, data: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        with self._lock:
+        with self._lock, _process_lock(self._lock_path):
+            # outro processo gravou desde a nossa última linha: o último elo está no disco
+            if self.path.stat().st_size != self._size:
+                self._seq, self._last_hash = self._read_tail()
             record: dict[str, Any] = {
                 "seq": self._seq + 1,
                 "ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
@@ -160,6 +198,7 @@ class AuditLog:
                 os.fsync(fd)
             finally:
                 os.close(fd)
+            self._size = self.path.stat().st_size
             self._seq = record["seq"]
             self._last_hash = record["hash"]
             if self.db is not None:

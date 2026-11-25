@@ -129,3 +129,41 @@ def test_mascara_chaves_sensiveis_em_dados(log: AuditLog) -> None:
     assert rec["data"]["params"] == {"password": "***", "service": "nginx"}
     assert mask_data({"cmd": "x --token=abc"}) == {"cmd": "x --token=***"}
     assert '"password":"p"' not in log.path.read_text()
+
+
+def test_dois_processos_gravando_nao_quebram_a_cadeia(tmp_path: Path, db: Database) -> None:
+    """Painel no ar + `obsmap create-user` no terminal: cada um com seu AuditLog.
+
+    Antes, cada instância encadeava no último elo que tinha em memória, e o segundo
+    gravador bifurcava a cadeia (dois registros com o mesmo `seq`/`prev`).
+    """
+    path = tmp_path / "audit.log"
+    painel = AuditLog(path, db)
+    painel.append("app.started", "sistema")
+    cli = AuditLog(path, db)  # outro processo, aberto depois
+    cli.append("admin.user_created", "cli", {"user": "ana"})
+    painel.append("auth.password_ok", "ana")  # o painel não sabia da linha do CLI
+    cli.append("admin.totp_reset", "cli", {"user": "ana"})
+    result = verify(path, db)
+    assert result.ok, result.message
+    assert result.count == 4
+
+
+def test_gravacoes_concorrentes_de_varios_gravadores(tmp_path: Path, db: Database) -> None:
+    import threading
+
+    path = tmp_path / "audit.log"
+    writers = [AuditLog(path, db) for _ in range(4)]
+
+    def work(log: AuditLog, n: int) -> None:
+        for i in range(25):
+            log.append("teste", f"w{n}", {"i": i})
+
+    threads = [threading.Thread(target=work, args=(w, n)) for n, w in enumerate(writers)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    result = verify(path, db)
+    assert result.ok, result.message
+    assert result.count == 100
