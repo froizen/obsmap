@@ -106,12 +106,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - zabbix: alpine-7.0.32   # LTS, padrão da demo
-            experimental: false
-          - zabbix: alpine-8.0.0    # versão nova: avisa cedo se a API mudou
-            experimental: true
-    continue-on-error: ${{ matrix.experimental }}
+        # 7.0 LTS (padrão da demo) e 8.0: uma mudança de API em qualquer uma deixa o CI vermelho
+        zabbix: [alpine-7.0.32, alpine-8.0.0]
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.zabbix.yml
       ZABBIX_TAG: ${{ matrix.zabbix }}
