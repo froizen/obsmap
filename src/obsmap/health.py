@@ -15,7 +15,13 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from obsmap.config import Thresholds
-from obsmap.datasources.base import Datasource, DatasourceError, NodeMetrics
+from obsmap.datasources.base import (
+    CpuHistory,
+    Datasource,
+    DatasourceError,
+    HistorySource,
+    NodeMetrics,
+)
 from obsmap.inventory import Inventory
 from obsmap.telemetry import Telemetry
 
@@ -23,6 +29,9 @@ log = logging.getLogger("obsmap.health")
 
 Status = Literal["ok", "warning", "critical", "down", "unknown"]
 STALE_FACTOR = 3  # sem sucesso há mais de 3 intervalos: dados viram "desconhecido"
+HISTORY_MINUTES = 15
+HISTORY_STEP_S = 30
+HISTORY_TTL_S = 60
 
 
 def classify(m: NodeMetrics, t: Thresholds) -> tuple[Status, list[str]]:
@@ -95,6 +104,10 @@ class HealthService:
         self._task: asyncio.Task[None] | None = None
         # chamados depois de cada consulta (com sucesso ou não): alimentam o stream ao vivo
         self.listeners: list[Callable[[], None]] = []
+        self._history: CpuHistory = {}
+        self._history_at: float | None = None
+        self._history_error = False
+        self._history_lock = asyncio.Lock()
 
     # --- ciclo ------------------------------------------------------------------------
 
@@ -182,6 +195,35 @@ class HealthService:
             if remaining <= 0:
                 return False, statuses
             await asyncio.sleep(min(poll, remaining))
+
+    # --- histórico de CPU (gráfico do cartão) ---------------------------------------------
+
+    async def history(self, visible: set[str], now: float | None = None) -> dict[str, Any]:
+        """CPU dos últimos minutos, do cache. No máximo uma consulta por `HISTORY_TTL_S`,
+        quantas abas estiverem abertas. Em erro, devolve o último histórico conhecido."""
+        ds = self.datasource
+        supported = isinstance(ds, HistorySource)
+        if isinstance(ds, HistorySource):
+            async with self._history_lock:
+                now_ = time.time() if now is None else now
+                if self._history_at is None or now_ - self._history_at >= HISTORY_TTL_S:
+                    self._history_at = now_  # também em erro: não martela a fonte fora do ar
+                    try:
+                        async with asyncio.timeout(max(5, self.interval_s * 2)):
+                            self._history = await ds.cpu_history(
+                                self.inventory.nodes, HISTORY_MINUTES, HISTORY_STEP_S
+                            )
+                        self._history_error = False
+                    except (DatasourceError, TimeoutError) as exc:
+                        self._history_error = True
+                        log.warning("falha ao consultar histórico", extra={"error": str(exc)})
+        return {
+            "supported": supported,
+            "minutes": HISTORY_MINUTES,
+            "step_s": HISTORY_STEP_S,
+            "error": self._history_error,
+            "nodes": {k: v for k, v in self._history.items() if k in visible},
+        }
 
     # --- leitura -----------------------------------------------------------------------
 

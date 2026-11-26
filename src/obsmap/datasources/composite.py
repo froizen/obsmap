@@ -15,7 +15,14 @@ from __future__ import annotations
 
 import asyncio
 
-from obsmap.datasources.base import Datasource, DatasourceError, NodeMetrics, Snapshot
+from obsmap.datasources.base import (
+    CpuHistory,
+    Datasource,
+    DatasourceError,
+    HistorySource,
+    NodeMetrics,
+    Snapshot,
+)
 from obsmap.inventory import Node
 
 
@@ -50,6 +57,26 @@ class CompositeDatasource:
             for node in nodes
         }
         return Snapshot(metrics, errors)
+
+    async def cpu_history(self, nodes: list[Node], minutes: int, step_s: int) -> CpuHistory:
+        """Histórico da primeira fonte que tiver o nó (mesma ordem de confiança da CPU)."""
+        capable = [s for s in self.sources if isinstance(s, HistorySource)]
+        results = await asyncio.gather(
+            *(s.cpu_history(nodes, minutes, step_s) for s in capable), return_exceptions=True
+        )
+        out: CpuHistory = {}
+        failed = 0
+        for result in results:
+            if isinstance(result, BaseException):
+                if not isinstance(result, Exception):
+                    raise result
+                failed += 1
+                continue
+            for name, row in result.items():
+                out.setdefault(name, row)
+        if capable and failed == len(capable):
+            raise DatasourceError("nenhuma fonte devolveu histórico")
+        return out
 
 
 def merge(parts: list[NodeMetrics]) -> NodeMetrics:

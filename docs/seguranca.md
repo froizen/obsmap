@@ -108,6 +108,12 @@ poucos segundos. Uma conexão aberta por muito tempo pede cuidados próprios:
 - Proxies: o Caddy não comprime `text/event-stream` (configurado nos dois `Caddyfile`), e a
   resposta leva `X-Accel-Buffering: no` para o nginx não acumular os eventos.
 
+O histórico de CPU dos cartões (`GET /api/history`) segue as mesmas regras das outras
+consultas ao Prometheus: PromQL fixo no servidor (o navegador não manda consulta), casamento
+com o inventário em Python, resposta limitada, e só os nós dos grupos visíveis. O servidor
+consulta no máximo uma vez por minuto, quantas abas estiverem abertas, inclusive quando a
+fonte está fora (não martela um Prometheus com problema).
+
 ## CSRF
 
 Além do `SameSite=Strict`, toda requisição que altera estado exige o cabeçalho `X-CSRF-Token`

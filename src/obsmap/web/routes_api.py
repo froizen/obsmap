@@ -61,6 +61,12 @@ def health(state: StateDep, auth: Reader) -> dict[str, Any]:
     return state.health.view(visible_nodes(state, auth.user))
 
 
+@router.get("/history")
+async def history(state: StateDep, auth: Reader) -> dict[str, Any]:
+    """CPU dos últimos 15 min dos nós visíveis (gráfico do cartão), com cache de 1 min."""
+    return await state.health.history(visible_nodes(state, auth.user))
+
+
 @router.get("/stream")
 def stream(request: Request, state: StateDep, auth: Reader) -> StreamingResponse:
     """Mudanças ao vivo (SSE): saúde dos nós e aviso de execuções. Ver web/stream.py."""

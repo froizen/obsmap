@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import threading
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,6 +60,31 @@ def _vector(metric: str) -> dict[str, Any]:
                 continue  # alvo fora do ar não tem métricas
             result.append({"metric": {"instance": inst}, "value": [now, str(v[metric])]})
     return {"status": "success", "data": {"resultType": "vector", "result": result}}
+
+
+def _matrix(metric: str, params: dict[str, list[str]]) -> dict[str, Any]:
+    """query_range: série inventada em volta do valor atual (só para o gráfico do cartão)."""
+    try:
+        start = float(params["start"][0])
+        end = float(params["end"][0])
+        step = max(1.0, float(params["step"][0]))
+    except (KeyError, IndexError, ValueError):
+        return {"status": "error", "error": "start, end e step são obrigatórios"}
+    result = []
+    with _lock:
+        for inst, v in _state.items():
+            if metric != "up" and not v["up"]:
+                continue
+            seed = sum(map(ord, inst))
+            values = []
+            t = start
+            while t <= end and len(values) < 11000:  # mesmo teto de pontos do Prometheus
+                wave = 6 * math.sin(t / 97 + seed) + 3 * math.sin(t / 23 + seed * 2)
+                value = max(0.0, min(100.0, v[metric] + wave))
+                values.append([t, f"{value:.2f}"])
+                t += step
+            result.append({"metric": {"instance": inst}, "values": values})
+    return {"status": "success", "data": {"resultType": "matrix", "result": result}}
 
 
 def _alert(inst: str, name: str, severity: str, summary: str) -> dict[str, Any]:
@@ -120,6 +146,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/v1/query":
             query = parse_qs(url.query).get("query", [""])[0]
             return self._json(200, _vector(_which(query)))
+        if url.path == "/api/v1/query_range":
+            params = parse_qs(url.query)
+            return self._json(200, _matrix(_which(params.get("query", [""])[0]), params))
         if url.path == "/api/v1/alerts":
             return self._json(200, _alerts())
         if parts[:1] == ["control"]:

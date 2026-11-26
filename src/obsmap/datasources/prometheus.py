@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from obsmap.config import PrometheusSettings
-from obsmap.datasources.base import Alert, DatasourceError, NodeMetrics, Snapshot
+from obsmap.datasources.base import Alert, CpuHistory, DatasourceError, NodeMetrics, Snapshot
 from obsmap.datasources.http import MAX_RESPONSE_BYTES, make_client, request_json
 from obsmap.inventory import Node
 
@@ -106,6 +107,58 @@ class PrometheusDatasource:
                 continue
             # várias séries para a mesma instance: fica o pior caso
             out[instance] = max(value, out.get(instance, value))
+        return out
+
+    async def query_range(
+        self, promql: str, start: float, end: float, step_s: int
+    ) -> dict[str, dict[float, float]]:
+        """Consulta de intervalo: {valor do label instance: {timestamp: valor}}."""
+        params = {
+            "query": promql,
+            "start": f"{start:.0f}",
+            "end": f"{end:.0f}",
+            "step": str(step_s),
+        }
+        data = await self._get("/api/v1/query_range", params)
+        if not isinstance(data, dict) or data.get("resultType") != "matrix":
+            raise DatasourceError("consulta de intervalo não devolveu uma matriz")
+        out: dict[str, dict[float, float]] = {}
+        for item in data.get("result", []):
+            instance = item.get("metric", {}).get(self.label)
+            values = item.get("values")
+            if instance is None or not isinstance(values, list):
+                continue
+            series = out.setdefault(instance, {})
+            for pair in values:
+                try:
+                    ts, value = float(pair[0]), float(pair[1])
+                except (IndexError, TypeError, ValueError):
+                    continue
+                if math.isnan(value) or math.isinf(value):
+                    continue
+                series[ts] = max(value, series.get(ts, value))  # pior caso, como em query()
+        return out
+
+    async def cpu_history(
+        self, nodes: list[Node], minutes: int, step_s: int, now: float | None = None
+    ) -> CpuHistory:
+        """CPU dos últimos `minutes`, um ponto a cada `step_s` (consulta fixa, como as outras)."""
+        now = time.time() if now is None else now
+        end = math.floor(now / step_s) * step_s
+        start = end - minutes * 60
+        slots = minutes * 60 // step_s + 1
+        series = await self.query_range(self.queries.cpu, start, end, step_s)
+        out: CpuHistory = {}
+        for node in nodes:
+            points = series.get(node.labels.get(self.label, ""), {})
+            if not points:
+                continue
+            row: list[float | None] = [None] * slots
+            for ts, value in points.items():
+                i = round((ts - start) / step_s)
+                if 0 <= i < slots:
+                    row[i] = round(value, 1)
+            out[node.name] = row
         return out
 
     async def alerts(self) -> dict[str, list[Alert]]:

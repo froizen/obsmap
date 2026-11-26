@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from obsmap.inventory import Node
 
@@ -53,3 +53,14 @@ class Datasource(Protocol):
         ...
 
     async def aclose(self) -> None: ...
+
+
+# Série de CPU por nó, em pontos igualmente espaçados (None = sem dado naquele instante).
+CpuHistory = dict[str, list[float | None]]
+
+
+@runtime_checkable
+class HistorySource(Protocol):
+    """Opcional: fontes que sabem devolver o histórico recente de CPU (gráfico do cartão)."""
+
+    async def cpu_history(self, nodes: list[Node], minutes: int, step_s: int) -> CpuHistory: ...
