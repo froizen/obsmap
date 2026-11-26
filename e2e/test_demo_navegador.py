@@ -144,6 +144,24 @@ def test_grafico_de_cpu_e_so_problemas(page: Any) -> None:
     expect(node_card(page, "web-01")).to_be_visible()
 
 
+def test_colmeia(page: Any) -> None:
+    """Visão em colmeia: um hexágono por nó, clique abre o painel, escolha sobrevive ao F5."""
+    page.locator('[data-tab="map"]').click()
+    page.locator("#btn-mode-hive").click()
+    hexes = page.locator("#map .hex")
+    total = int(page.locator(".stat-total .stat-value").inner_text())
+    expect(hexes).to_have_count(total)
+    name = page.locator(".hex-name", has_text=re.compile("^web-02$"))
+    web02 = page.locator("#map .hex", has=name)
+    expect(web02).to_have_class(re.compile(r"\bst-ok\b"), timeout=30_000)
+    web02.click()
+    expect(page.locator("#panel-title")).to_have_text("web-02")
+    page.reload()
+    expect(page.locator("#map .hex").first).to_be_visible(timeout=15_000)
+    page.locator("#btn-mode-cards").click()  # os outros testes usam os cartões
+    expect(node_card(page, "web-01")).to_be_visible()
+
+
 def test_link_direto_abre_o_no(page: Any) -> None:
     """Link das notificações e do Alertmanager: #no= aceita o nome ou o valor de um label."""
     page.goto(URL + "/#no=web-02:9100")  # como viria de {{ .Labels.instance }}

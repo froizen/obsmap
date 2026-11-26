@@ -28,10 +28,11 @@ const state = {
 
 // Preferências de visualização: conveniência deste navegador, nunca dado de segurança.
 function loadViewPrefs() {
-  const base = { problems: false, compact: false, collapsed: {} };
+  const base = { mode: "cards", problems: false, compact: false, collapsed: {} };
   try {
     const raw = JSON.parse(localStorage.getItem("obsmap-view") || "{}");
     return {
+      mode: raw.mode === "hive" ? "hive" : "cards",
       problems: raw.problems === true,
       compact: raw.compact === true,
       collapsed: raw.collapsed && typeof raw.collapsed === "object" ? raw.collapsed : {},
@@ -664,11 +665,13 @@ function runPhase(name) {
 // O mapa não é recriado a cada atualização: cada nó tem um cartão fixo, que só é
 // redesenhado quando algo nele muda. Assim as animações (pulso, anel) seguem contínuas e
 // os cartões podem deslizar para a nova posição quando a ordem muda.
-const mapView = { zones: new Map(), cards: new Map(), stats: null, counts: null };
+const mapView = { zones: new Map(), cards: new Map(), hexes: new Map(), hive: null, stats: null, counts: null };
 
 function resetMapView() {
   mapView.zones.clear();
   mapView.cards.clear();
+  mapView.hexes.clear();
+  mapView.hive = null;
   mapView.stats = null;
   mapView.counts = null;
   $("#map").replaceChildren();
@@ -889,8 +892,21 @@ function renderMap({ animate = false } = {}) {
   map.classList.toggle("compact", state.view.compact);
   const filtering = Boolean(state.filter.status || state.filter.text || state.view.problems);
   $("#btn-clear-filter").hidden = !(state.filter.status || state.filter.text);
-  for (const [id, on] of [["#btn-problems", state.view.problems], ["#btn-compact", state.view.compact]]) {
+  const hive = state.view.mode === "hive";
+  for (const [id, on] of [
+    ["#btn-problems", state.view.problems],
+    ["#btn-compact", state.view.compact],
+    ["#btn-mode-cards", !hive],
+    ["#btn-mode-hive", hive],
+  ]) {
     $(id).setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  $("#btn-compact").hidden = hive; // a colmeia já é compacta
+  map.classList.toggle("hive-mode", hive);
+  if (hive) {
+    renderHive({ animate });
+    flashChanged(animate);
+    return;
   }
   const big = state.inventory.nodes.length > AUTO_COLLAPSE_NODES;
   const sections = [];
@@ -932,19 +948,168 @@ function renderMap({ animate = false } = {}) {
     sections.push(el("div", { class: "zone zone-empty muted" }, msg));
   }
   placeChildren(map, sections, false);
-  if (animate) {
-    for (const name of state.changed) {
-      const card = mapView.cards.get(name);
-      if (card) flashCard(card);
-    }
-    state.changed = new Set(); // pisca uma vez só, não a cada redesenho
+  flashChanged(animate);
+}
+
+// Pisca o cartão (ou hexágono) de quem mudou de estado, uma vez só.
+function flashChanged(animate) {
+  if (!animate) return;
+  for (const name of state.changed) {
+    const target = (state.view.mode === "hive" ? mapView.hexes : mapView.cards).get(name);
+    if (target) flashCard(target);
   }
+  state.changed = new Set();
+}
+
+// ---------- colmeia ----------
+// Um hexágono por máquina, agrupado por grupo, em posição FIXA (ordem por nome): com o
+// tempo o olho decora onde fica cada uma. A cor ocupa o hexágono inteiro, então o
+// problema aparece mesmo de longe. Filtros apagam (não removem) quem não bate, para as
+// posições não mudarem.
+const HEX = { w: 64, gap: 4 };
+HEX.h = Math.round(HEX.w * 1.1547);
+HEX.dx = HEX.w + HEX.gap;
+HEX.dy = (HEX.h + HEX.gap) * 0.75;
+
+function hexEl(n) {
+  let hex = mapView.hexes.get(n.name);
+  if (!hex) {
+    const name = el("span", { class: "hex-name" });
+    const val = el("span", { class: "hex-val" });
+    hex = el(
+      "button",
+      { type: "button", class: "hex", onclick: () => selectNode(n.name) },
+      el("span", { class: "hex-shape" }),
+      el("span", { class: "hex-in" }, name, val),
+    );
+    hex._name = name;
+    hex._val = val;
+    const show = () => showHiveDetail(n.name);
+    hex.addEventListener("mouseenter", show);
+    hex.addEventListener("focus", show);
+    hex.addEventListener("animationend", (ev) => {
+      if (ev.animationName === "hexflash") hex.classList.remove("changed");
+    });
+    mapView.hexes.set(n.name, hex);
+  }
+  const h = nodeHealth(n.name);
+  const phase = runPhase(n.name);
+  const changed = hex.classList.contains("changed");
+  hex.className = `hex st-${h.status}${phase ? ` run-${phase}` : ""}${state.selected === n.name ? " selected" : ""}${matchesFilter(n) ? "" : " dimmed"}${changed ? " changed" : ""}`;
+  hex.setAttribute("aria-label", `${n.name}: ${HEALTH_LABEL[h.status]}${phase ? `, ${RUN_PHASE_LABEL[phase]}` : ""}`);
+  hex.setAttribute("aria-pressed", state.selected === n.name ? "true" : "false");
+  hex.title = `${n.name} · ${HEALTH_LABEL[h.status]}`;
+  hex._name.textContent = n.name;
+  hex._val.textContent = phase
+    ? "runbook"
+    : h.status === "down"
+      ? "fora"
+      : h.cpu_pct === null || h.cpu_pct === undefined
+        ? "—"
+        : `${Math.round(h.cpu_pct)}%`;
+  return hex;
+}
+
+function hiveView() {
+  if (!mapView.hive) {
+    const clusters = el("div", { class: "hive" });
+    const detail = el("p", { class: "hive-detail muted", "aria-live": "polite" }, "Passe o mouse num hexágono para ver os detalhes; clique para abrir o nó.");
+    const legend = el(
+      "div",
+      { class: "hive-legend", "aria-hidden": "true" },
+      ["ok", "warning", "critical", "down", "unknown"].map((s) => el("span", {}, el("span", { class: `dot dot-${s}` }), HEALTH_LABEL[s])),
+      el("span", {}, el("span", { class: "dot dot-run" }), "runbook"),
+    );
+    mapView.hive = { root: el("section", { class: "zone hive-panel" }, legend, clusters, detail), clusters, detail, groups: new Map() };
+  }
+  return mapView.hive;
+}
+
+function showHiveDetail(name) {
+  const n = state.inventory.nodes.find((x) => x.name === name);
+  if (!n || !mapView.hive) return;
+  const h = nodeHealth(name);
+  const phase = runPhase(name);
+  const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
+  mapView.hive.hover = name;
+  mapView.hive.detail.className = "hive-detail";
+  mapView.hive.detail.replaceChildren(
+    ...[
+      el("strong", {}, n.name),
+      el("span", { class: `state-pill st-${h.status}` }, el("span", { class: "dot" }), phase ? RUN_PHASE_LABEL[phase] : HEALTH_LABEL[h.status]),
+      el("span", { class: "muted" }, `grupo ${n.group}`),
+      el("span", { class: "muted" }, `CPU ${pct(h.cpu_pct)} · MEM ${pct(h.memory_pct)} · DSK ${pct(h.disk_pct)}`),
+      h.reasons?.length ? el("span", {}, h.reasons.join("; ")) : null,
+    ].filter(Boolean),
+  );
+}
+
+function renderHive({ animate = false } = {}) {
+  const hv = hiveView();
+  const map = $("#map");
+  // largura útil: o painel tem 16 px de respiro de cada lado
+  const avail = Math.max(HEX.dx * 2, (map.clientWidth || 600) - 34);
+  const clusters = [];
+  for (const [name] of Object.entries(state.inventory.groups)) {
+    const nodes = state.inventory.nodes.filter((n) => n.group === name).sort((a, b) => a.name.localeCompare(b.name));
+    if (!nodes.length) continue;
+    let g = hv.groups.get(name);
+    if (!g) {
+      const field = el("div", { class: "hive-field" });
+      const label = el("span", { class: "hive-counts muted" });
+      g = { root: el("div", { class: "hive-group" }, el("div", { class: "hive-label" }, el("strong", {}, name), label), field), field, label };
+      hv.groups.set(name, g);
+    }
+    const bad = nodes.filter((n) => isProblem(n.name)).length;
+    g.label.textContent = bad ? `${bad} de ${nodes.length} com problema` : `${nodes.length} ok`;
+    g.label.classList.toggle("has-problem", bad > 0);
+    // colunas: perto de um retângulo deitado, sem passar da largura disponível
+    const maxCols = Math.max(1, Math.floor((avail - HEX.dx / 2 + HEX.gap) / HEX.dx));
+    const cols = Math.max(1, Math.min(nodes.length, maxCols, Math.max(3, Math.ceil(Math.sqrt(nodes.length * 2)))));
+    const rows = Math.ceil(nodes.length / cols);
+    g.field.style.width = `${cols * HEX.dx - HEX.gap + (rows > 1 ? HEX.dx / 2 : 0)}px`;
+    g.field.style.height = `${HEX.h + (rows - 1) * HEX.dy}px`;
+    const hexes = nodes.map((n, i) => {
+      const hex = hexEl(n);
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      hex.style.left = `${c * HEX.dx + (r % 2 ? HEX.dx / 2 : 0)}px`;
+      hex.style.top = `${r * HEX.dy}px`;
+      return hex;
+    });
+    placeChildren(g.field, hexes, false);
+    clusters.push(g.root);
+  }
+  placeChildren(hv.clusters, clusters, false);
+  placeChildren(map, [hv.root], false);
+  if (hv.hover) showHiveDetail(hv.hover); // detalhe acompanha a atualização ao vivo
+}
+
+// a colmeia recalcula as colunas quando a largura muda
+if (typeof ResizeObserver === "function") {
+  let lastWidth = 0;
+  new ResizeObserver((entries) => {
+    const w = Math.round(entries[0].contentRect.width);
+    if (w !== lastWidth && state.view.mode === "hive" && !$("#view-main").hidden) {
+      lastWidth = w;
+      renderHive();
+    }
+  }).observe($("#map"));
 }
 
 $("#map-search").addEventListener("input", (ev) => {
   state.filter.text = ev.target.value.trim().toLowerCase();
   renderMap();
 });
+
+for (const [id, mode] of [["#btn-mode-cards", "cards"], ["#btn-mode-hive", "hive"]]) {
+  $(id).addEventListener("click", () => {
+    if (state.view.mode === mode) return;
+    state.view.mode = mode;
+    saveViewPrefs();
+    renderMap();
+  });
+}
 
 $("#btn-problems").addEventListener("click", () => {
   state.view.problems = !state.view.problems;

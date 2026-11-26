@@ -21,8 +21,13 @@ entre versões menores, e ficam marcadas aqui.
   Um grupo recolhido mostra um resumo ("1 fora do ar · 15 ok") e só os nós que pedem
   atenção; com mais de 30 nós, todos os grupos começam recolhidos. As escolhas ficam salvas
   no navegador.
+- Visão em colmeia (seletor Cards | Colmeia): um hexágono por máquina, agrupado por grupo,
+  em posição fixa. A cor ocupa o hexágono inteiro; fora do ar pulsa, runbook em andamento
+  aparece listrado. Passar o mouse mostra os detalhes; clicar abre o nó. Filtros apagam os
+  hexágonos que não batem, sem tirá-los do lugar.
 
 ### Corrigido
+- Em telas estreitas, conteúdo largo podia alargar a coluna do mapa em vez de se ajustar.
 - Painel do nó: o motivo do estado ("alvo fora do ar") aparecia solto no fim do painel; agora
   fica junto do estado, e as métricas ganharam título.
 
