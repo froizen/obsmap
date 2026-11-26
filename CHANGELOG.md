@@ -1,0 +1,65 @@
+# Changelog
+
+Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem
+[SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
+entre versões menores, e ficam marcadas aqui.
+
+## [0.1.0] - 2026-11-26
+
+Primeira versão. O fluxo completo funciona: alerta dispara, o nó fica vermelho no mapa, o
+operador roda um runbook aprovado e o painel confere sozinho se o nó voltou a verde, tudo
+auditado.
+
+### Mapa e observabilidade
+- Mapa vivo da infraestrutura por grupo, com ícone por tipo de nó e distro, filtros, busca e
+  tema claro/escuro.
+- Fontes de dados **Prometheus** (`/api/v1/query` e `/api/v1/alerts`) e **Zabbix** 6.0+ (API
+  JSON-RPC, testado no CI com 7.0 e 8.0), sozinhas ou juntas, mescladas por nó.
+- `obsmap check-datasource` para diagnosticar a conexão com as fontes.
+- O painel se observa: métricas OpenTelemetry no formato Prometheus, traces OTLP, logs JSON
+  com `trace_id` e SLOs documentados.
+
+### Runbooks
+- Catálogo em YAML com parâmetros tipados (validação e quoting no servidor), SO, nível de
+  risco, alvos permitidos, alertas que o runbook resolve e verificação pós-execução.
+- Runbook sugerido direto no nó em alerta; depois de rodar, o painel reconsulta a fonte de
+  dados até o nó normalizar ("voltou a verde") ou o prazo acabar ("não normalizou").
+- Execução por SSH (asyncssh, chave de host TOFU) e WinRM (sempre HTTPS), com limites de
+  concorrência, alvos, tempo e tamanho de saída, e cancelamento.
+- Risco alto exige aprovação de **outra pessoa**, inclusive para o admin.
+
+### Segurança
+- RBAC (leitor, operador, admin) por grupo de servidores e por runbook.
+- Sessões no servidor, revogáveis; MFA TOTP para operador e admin; rate limit de login
+  persistente por IP e por usuário.
+- Usuários criados pela interface recebem **convite de uso único**: a pessoa define a própria
+  senha e o MFA, e o admin nunca conhece a senha.
+- Auditoria append-only com hash encadeado, segredos mascarados, `obsmap verify-audit` e
+  gravação segura com painel e CLI ao mesmo tempo.
+- HTTPS obrigatório fora de localhost, cookie `__Host-` (Secure, HttpOnly, SameSite=Strict),
+  CSP sem `unsafe-inline` e sem asset externo.
+- Revisão de segurança completa antes do lançamento: 9 achados corrigidos, cada um com teste
+  de regressão (detalhes em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md)).
+
+### Notificações
+- Telegram e webhook JSON (com assinatura HMAC opcional) para o que só o obsmap sabe:
+  aprovação pendente, runbook que falhou ou não normalizou, e eventos de segurança.
+- Link direto `#no=<nó>` para usar nas mensagens do Alertmanager e do Zabbix.
+- `obsmap check-notify` para testar os canais.
+
+### Distribuição e qualidade
+- Imagem `ghcr.io/froizen/obsmap` (amd64 e arm64), não-root e sem pip, com SBOM e
+  proveniência anexadas, scan de vulnerabilidades e publicação só de commit aprovado no CI.
+- Demo reproduzível com Docker Compose (nós com SSH e `node_exporter` reais), opcionalmente
+  com um Zabbix completo.
+- CI com lint, tipos, testes, `pip-audit`, scan da imagem, demo de ponta a ponta e testes no
+  navegador (Playwright) que gravam o vídeo do fluxo.
+
+### Limitações conhecidas
+- A interface roda um runbook em um nó por vez (a API já aceita vários).
+- O mapa atualiza por polling.
+- O encadeamento da auditoria detecta adulteração, mas quem tem escrita no arquivo **e** no
+  banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
+- Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
+
+[0.1.0]: https://github.com/froizen/obsmap/releases/tag/v0.1.0

@@ -46,6 +46,8 @@ jobs:
       id-token: write   # OIDC para o cosign (keyless)
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/obsmap
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,3 +131,33 @@ jobs:
               echo "Assinatura cosign pulada: repositório privado (o log do Sigstore é público)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Tag de versão: cria a release no GitHub com a seção da versão no CHANGELOG.md.
+  release:
+    needs: publicar
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # criar a release
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Notas da versão (seção do CHANGELOG)
+        run: |
+          version="${TAG#v}"
+          awk -v head="## [$version]" '
+            index($0, head) == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on && !/^\[[^]]*\]: http/ { print }
+          ' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md sem a seção [$version]"; exit 1; }
+          {
+            echo
+            echo "**Imagem:** \`ghcr.io/${{ github.repository_owner }}/obsmap:$version\`"
+            echo "(digest \`${{ needs.publicar.outputs.digest }}\`)"
+          } >> notes.md
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --title "obsmap $TAG" --notes-file notes.md --verify-tag
