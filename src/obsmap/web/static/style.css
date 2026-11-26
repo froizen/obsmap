@@ -240,6 +240,17 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
 .stat-warning { --c: var(--warn); }
 .stat-critical, .stat-down { --c: var(--bad); }
 .stat-unknown { --c: var(--unknown); }
+.stat.alarm { border-color: color-mix(in srgb, var(--bad) 55%, var(--border)); }
+.stat-value { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .stat.alarm { animation: alarm 1.8s ease-out infinite; }
+  .stat-value.bump { animation: bump 0.5s ease-out; }
+}
+@keyframes alarm {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 50%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--bad) 0%, transparent); }
+}
+@keyframes bump { 40% { transform: scale(1.3); } }
 
 .banner {
   display: flex; align-items: center; gap: 10px;
@@ -295,8 +306,32 @@ kbd { font-size: 11px; color: var(--muted); border: 1px solid var(--border); bor
 .node-down, .node-critical { background: color-mix(in srgb, var(--bad) 7%, var(--surface-2)); border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
 .node-warning { background: color-mix(in srgb, var(--warn) 6%, var(--surface-2)); }
 @media (prefers-reduced-motion: no-preference) {
+  /* só o que tem problema se mexe: fora do ar pulsa, crítico pulsa mais devagar */
   .node-down { animation: glow 1.8s ease-in-out infinite; }
+  .node-critical { animation: glow 2.8s ease-in-out infinite; }
   .node.changed { animation: flashc 1.2s ease-out 2; }
+}
+
+/* runbook em andamento no nó: anel girando em volta do cartão (verificando: anel pulsando) */
+@property --ring-ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.node.run-running::after, .node.run-verifying::after {
+  content: ""; position: absolute; inset: -2px; border-radius: 13px; padding: 2px; pointer-events: none;
+  background: conic-gradient(from var(--ring-ang), transparent 0 55%, var(--accent) 85%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.node.run-verifying::after { background: var(--accent); }
+.node.run-running, .node.run-verifying { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+@media (prefers-reduced-motion: no-preference) {
+  .node.run-running::after { animation: ring-spin 1.1s linear infinite; }
+  .node.run-verifying::after { animation: breathe 1.3s ease-in-out infinite; }
+}
+@keyframes ring-spin { to { --ring-ang: 360deg; } }
+@keyframes breathe { 50% { opacity: 0.3; } }
+.pills { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.run-pill {
+  font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap;
+  color: var(--accent); background: var(--accent-soft);
 }
 @keyframes glow { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--bad) 22%, transparent), 0 0 22px color-mix(in srgb, var(--bad) 30%, transparent); } }
 @keyframes flashc { 0% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 45%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
@@ -426,7 +461,10 @@ kbd { font-size: 11px; color: var(--muted); border: 1px solid var(--border); bor
 .status-warning { --c: var(--warn); }
 .status-critical, .status-down { --c: var(--bad); }
 .status-unknown { --c: var(--unknown); }
-.reasons { margin: 0 0 12px; padding-left: 18px; font-size: 13.5px; }
+.status-banner { flex-direction: column; align-items: stretch; gap: 4px; }
+.status-line { display: flex; align-items: center; gap: 8px; }
+.reasons { margin: 0; padding-left: 34px; font-size: 13px; font-weight: 500; color: var(--text); }
+#panel-health > .subhead:first-child { margin-top: 4px; }
 
 .meter { display: grid; grid-template-columns: 64px 1fr 42px; gap: 10px; align-items: center; font-size: 13px; margin-bottom: 8px; }
 .meter span:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }

@@ -313,7 +313,7 @@ $("#btn-logout").addEventListener("click", async () => {
     /* sessão já pode ter expirado */
   }
   applySession(null);
-  stopPolling();
+  stopLive();
   state.lastStatus = null;
   state.selected = null;
   show("view-login");
@@ -325,6 +325,7 @@ async function loadMain() {
   const [inventory, actions] = await Promise.all([api("/api/inventory"), api("/api/actions")]);
   state.inventory = inventory;
   state.actions = actions;
+  resetMapView(); // outro usuário pode ver outros grupos: cartões novos
   await loadHealth();
   renderMap();
   renderPanel();
@@ -334,7 +335,7 @@ async function loadMain() {
   $("#nav-users").hidden = !isAdmin;
   if (isAdmin) await loadAudit(true);
   setTab("map");
-  startPolling();
+  startLive();
   applyDeepLink();
 }
 
@@ -399,6 +400,17 @@ async function loadHealth() {
   renderHealthHeader();
 }
 
+// Aviso em linguagem de operação: "web-02 caiu", "web-02 voltou a verde".
+function changeMessage(name, before, after) {
+  if (after === "down") return [`${name} caiu (fora do ar)`, "error"];
+  if (after === "critical") return [`${name} em estado crítico`, "error"];
+  if (after === "ok" && before !== "unknown") return [`${name} voltou a verde`, "ok"];
+  if (after === "warning" && before === "ok") return [`${name} em atenção`, "warn"];
+  if (after === "unknown") return [`${name}: sem dados`, "info"];
+  const worse = SEVERITY[after] < SEVERITY[before];
+  return [`${name}: ${HEALTH_LABEL[before]} → ${HEALTH_LABEL[after]}`, worse ? "warn" : "info"];
+}
+
 // Compara com a última leitura: destaca o cartão e avisa quando um nó muda de estado.
 function detectChanges() {
   const nodes = state.health?.nodes || {};
@@ -409,9 +421,8 @@ function detectChanges() {
       const before = prev[name];
       if (!before || before === h.status) continue;
       state.changed.add(name);
-      const worse = SEVERITY[h.status] < SEVERITY[before];
-      const kind = h.status === "ok" ? "ok" : worse ? (h.status === "warning" ? "warn" : "error") : "info";
-      toast(`${name}: ${HEALTH_LABEL[before]} → ${HEALTH_LABEL[h.status]}`, kind, 7000);
+      const [msg, kind] = changeMessage(name, before, h.status);
+      toast(msg, kind, 7000);
     }
   }
   state.lastStatus = Object.fromEntries(Object.entries(nodes).map(([n, h]) => [n, h.status]));
@@ -453,29 +464,51 @@ function renderHealthHeader() {
   renderStats();
 }
 
+// Contadores do topo: criados uma vez e atualizados no lugar (o pulso de "fora do ar"
+// segue contínuo; o número que muda dá um pulinho).
 function renderStats() {
-  const counts = { ok: 0, warning: 0, critical: 0, down: 0, unknown: 0 };
+  const counts = { total: state.inventory.nodes.length, ok: 0, warning: 0, critical: 0, down: 0, unknown: 0 };
   for (const n of state.inventory.nodes) counts[nodeHealth(n.name).status] += 1;
-  const tile = (key, label, value) =>
-    el(
-      "button",
-      {
-        type: "button",
-        class: `stat stat-${key} ${state.filter.status === key || (key === "total" && !state.filter.status) ? "active" : ""} ${value === 0 ? "zero" : ""}`,
-        "aria-pressed": state.filter.status === key ? "true" : "false",
-        onclick: () => {
-          state.filter.status = key === "total" || state.filter.status === key ? null : key;
-          renderStats();
-          renderMap();
+  const keys = ["total", "ok", "warning", "critical", "down", "unknown"];
+  if (!mapView.stats) {
+    mapView.stats = new Map();
+    for (const key of keys) {
+      const value = el("span", { class: "stat-value" });
+      const tile = el(
+        "button",
+        {
+          type: "button",
+          onclick: () => {
+            state.filter.status = key === "total" || state.filter.status === key ? null : key;
+            renderStats();
+            renderMap();
+          },
         },
-      },
-      el("span", { class: "stat-value" }, value),
-      el("span", { class: "stat-label" }, key === "total" ? null : el("span", { class: `dot dot-${key}` }), label),
-    );
-  $("#stats").replaceChildren(
-    tile("total", "nós no mapa", state.inventory.nodes.length),
-    ...["ok", "warning", "critical", "down", "unknown"].map((s) => tile(s, HEALTH_LABEL[s], counts[s])),
-  );
+        value,
+        el("span", { class: "stat-label" }, key === "total" ? null : el("span", { class: `dot dot-${key}` }), key === "total" ? "nós no mapa" : HEALTH_LABEL[key]),
+      );
+      tile.addEventListener("animationend", (ev) => {
+        if (ev.animationName === "bump") value.classList.remove("bump");
+      });
+      mapView.stats.set(key, { tile, value });
+    }
+    $("#stats").replaceChildren(...keys.map((k) => mapView.stats.get(k).tile));
+  }
+  const prev = mapView.counts;
+  for (const key of keys) {
+    const { tile, value } = mapView.stats.get(key);
+    const active = state.filter.status === key || (key === "total" && !state.filter.status);
+    const alarm = (key === "down" || key === "critical") && counts[key] > 0;
+    tile.className = `stat stat-${key}${active ? " active" : ""}${counts[key] === 0 ? " zero" : ""}${alarm ? " alarm" : ""}`;
+    tile.setAttribute("aria-pressed", state.filter.status === key ? "true" : "false");
+    value.textContent = String(counts[key]);
+    if (prev && prev[key] !== counts[key]) {
+      value.classList.remove("bump");
+      void value.offsetWidth;
+      value.classList.add("bump");
+    }
+  }
+  mapView.counts = counts;
 }
 
 function matchesFilter(n) {
@@ -576,27 +609,58 @@ function selectNode(name) {
   }
 }
 
-function nodeCard(n) {
+// Execução em andamento num nó (anel girando no cartão): "running", "verifying" ou null.
+const RUN_PHASE_LABEL = { running: "executando runbook", verifying: "verificando" };
+function runPhase(name) {
+  let phase = null;
+  for (const r of state.runs) {
+    if (!r.targets.includes(name)) continue;
+    if (r.status === "running") return "running";
+    if (r.status === "verifying") phase = "verifying";
+  }
+  return phase;
+}
+
+// O mapa não é recriado a cada atualização: cada nó tem um cartão fixo, que só é
+// redesenhado quando algo nele muda. Assim as animações (pulso, anel) seguem contínuas e
+// os cartões podem deslizar para a nova posição quando a ordem muda.
+const mapView = { zones: new Map(), cards: new Map(), stats: null, counts: null };
+
+function resetMapView() {
+  mapView.zones.clear();
+  mapView.cards.clear();
+  mapView.stats = null;
+  mapView.counts = null;
+  $("#map").replaceChildren();
+}
+
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function fillCard(card, n) {
   const h = nodeHealth(n.name);
   const firing = (h.alerts || []).filter((a) => a.state === "firing").length;
   const selected = state.selected === n.name;
-  const meters = [miniBar("CPU", h.cpu_pct), miniBar("MEM", h.memory_pct), miniBar("DSK", h.disk_pct)].filter(Boolean);
+  const phase = runPhase(n.name);
+  const round = (v) => (v === null || v === undefined ? null : Math.round(v));
+  const meters = [miniBar("CPU", round(h.cpu_pct)), miniBar("MEM", round(h.memory_pct)), miniBar("DSK", round(h.disk_pct))].filter(Boolean);
   const hasRunbook = state.me?.role !== "reader" && suggestedRunbooks(n).length > 0;
-  return el(
-    "button",
-    {
-      type: "button",
-      class: `node node-${h.status} ${selected ? "selected" : ""} ${state.changed.has(n.name) ? "changed" : ""}`,
-      "aria-pressed": selected ? "true" : "false",
-      "aria-label": `${n.name}: ${HEALTH_LABEL[h.status]}`,
-      title: h.reasons?.length ? h.reasons.join(" | ") : HEALTH_LABEL[h.status],
-      onclick: () => selectNode(n.name),
-    },
+  const changed = card.classList.contains("changed");
+  card.className = `node node-${h.status}${selected ? " selected" : ""}${phase ? ` run-${phase}` : ""}${changed ? " changed" : ""}`;
+  card.setAttribute("aria-pressed", selected ? "true" : "false");
+  card.setAttribute("aria-label", `${n.name}: ${HEALTH_LABEL[h.status]}${phase ? `, ${RUN_PHASE_LABEL[phase]}` : ""}`);
+  card.title = h.reasons?.length ? h.reasons.join(" | ") : HEALTH_LABEL[h.status];
+  // replaceChildren escreveria "null" na tela: só elementos de verdade
+  const children = [
     el(
       "span",
       { class: "node-top" },
       nodeIcon(n),
-      el("span", { class: "state-pill" }, el("span", { class: "dot" }), HEALTH_LABEL[h.status]),
+      el(
+        "span",
+        { class: "pills" },
+        el("span", { class: "state-pill" }, el("span", { class: "dot" }), HEALTH_LABEL[h.status]),
+        phase ? el("span", { class: `run-pill run-pill-${phase}` }, RUN_PHASE_LABEL[phase]) : null,
+      ),
     ),
     el("span", { class: "node-name" }, n.name),
     el("span", { class: "node-desc" }, n.description || KINDS[n.kind] || ""),
@@ -612,15 +676,93 @@ function nodeCard(n) {
         hasRunbook ? el("span", { class: "rb-chip", title: "Há runbook para este alerta" }, icon("play"), "runbook") : null,
       ),
     ),
-  );
+  ];
+  card.replaceChildren(...children.filter(Boolean));
 }
 
-function renderMap() {
+function nodeCard(n) {
+  let card = mapView.cards.get(n.name);
+  if (!card) {
+    card = el("button", { type: "button", onclick: () => selectNode(n.name) });
+    card.addEventListener("animationend", (ev) => {
+      if (ev.animationName === "flashc") card.classList.remove("changed");
+    });
+    mapView.cards.set(n.name, card);
+  }
+  const h = nodeHealth(n.name);
+  const round = (v) => (v === null || v === undefined ? null : Math.round(v));
+  const sig = JSON.stringify([
+    h.status,
+    h.reasons,
+    round(h.cpu_pct),
+    round(h.memory_pct),
+    round(h.disk_pct),
+    (h.alerts || []).map((a) => [a.name, a.state]),
+    state.selected === n.name,
+    runPhase(n.name),
+    state.actions.length,
+  ]);
+  if (card._sig !== sig) {
+    card._sig = sig;
+    fillCard(card, n);
+  }
+  return card;
+}
+
+// Pisca o cartão que mudou de estado (reinicia a animação se já estava piscando).
+function flashCard(card) {
+  card.classList.remove("changed");
+  void card.offsetWidth;
+  card.classList.add("changed");
+}
+
+// Coloca `els` em `container` nessa ordem, movendo só o que saiu do lugar (um elemento
+// tirado do DOM reinicia as animações). Com `animate`, quem mudou de posição desliza.
+function placeChildren(container, els, animate) {
+  const current = [...container.children];
+  if (current.length === els.length && current.every((e, i) => e === els[i])) return;
+  const before = animate && !reducedMotion() ? new Map(current.map((e) => [e, e.getBoundingClientRect()])) : null;
+  els.forEach((e, i) => {
+    if (container.children[i] !== e) container.insertBefore(e, container.children[i] || null);
+  });
+  while (container.children.length > els.length) container.lastElementChild.remove();
+  if (!before) return;
+  for (const e of els) {
+    const a = before.get(e);
+    if (!a) continue;
+    const b = e.getBoundingClientRect();
+    const dx = a.left - b.left;
+    const dy = a.top - b.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    e.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+      duration: 450,
+      easing: "cubic-bezier(.2,.8,.2,1)",
+    });
+  }
+}
+
+function zoneView(name, group) {
+  let z = mapView.zones.get(name);
+  if (!z) {
+    const dots = el("span", { class: "zone-dots", "aria-hidden": "true" });
+    const nodes = el("div", { class: "nodes" });
+    const section = el(
+      "section",
+      { class: "zone" },
+      el("div", { class: "zone-head" }, el("h3", {}, name), el("span", { class: "muted" }, group.description || ""), dots),
+      nodes,
+    );
+    z = { section, dots, nodes };
+    mapView.zones.set(name, z);
+  }
+  return z;
+}
+
+function renderMap({ animate = false } = {}) {
   const map = $("#map");
-  map.replaceChildren();
   const filtering = Boolean(state.filter.status || state.filter.text);
   $("#btn-clear-filter").hidden = !filtering;
-  let shown = 0;
+  const sections = [];
   for (const [name, group] of Object.entries(state.inventory.groups)) {
     const all = state.inventory.nodes.filter((n) => n.group === name);
     if (all.length === 0) continue;
@@ -628,35 +770,34 @@ function renderMap() {
       .filter(matchesFilter)
       .sort(
         (a, b) =>
+          (runPhase(a.name) ? -1 : 0) - (runPhase(b.name) ? -1 : 0) ||
           SEVERITY[nodeHealth(a.name).status] - SEVERITY[nodeHealth(b.name).status] ||
           a.name.localeCompare(b.name),
       );
     if (nodes.length === 0) continue;
-    shown += nodes.length;
-    const dots = all.map((n) => el("span", { class: `dot dot-${nodeHealth(n.name).status}`, title: n.name }));
-    map.append(
-      el(
-        "section",
-        { class: "zone" },
-        el(
-          "div",
-          { class: "zone-head" },
-          el("h3", {}, name),
-          el("span", { class: "muted" }, group.description || ""),
-          el("span", { class: "zone-dots", "aria-hidden": "true" }, dots),
-        ),
-        el("div", { class: "nodes" }, nodes.map(nodeCard)),
-      ),
-    );
+    const z = zoneView(name, group);
+    z.dots.replaceChildren(...all.map((n) => el("span", { class: `dot dot-${nodeHealth(n.name).status}`, title: n.name })));
+    const cards = nodes.map(nodeCard);
+    sections.push(z.section);
+    // a zona ainda fora da página não tem posição de origem: entra sem deslizar
+    placeChildren(z.nodes, cards, animate && z.section.isConnected);
   }
-  if (shown === 0) {
-    map.append(
+  if (sections.length === 0) {
+    sections.push(
       el(
         "div",
         { class: "zone zone-empty muted" },
         state.inventory.nodes.length ? "Nenhum nó corresponde ao filtro." : "O inventário está vazio.",
       ),
     );
+  }
+  placeChildren(map, sections, false);
+  if (animate) {
+    for (const name of state.changed) {
+      const card = mapView.cards.get(name);
+      if (card) flashCard(card);
+    }
+    state.changed = new Set(); // pisca uma vez só, não a cada redesenho
   }
 }
 
@@ -703,10 +844,15 @@ function renderNodeHealth(node) {
   const h = nodeHealth(node.name);
   const status = $("#panel-status");
   status.className = `status-banner status-${h.status}`;
-  status.replaceChildren(el("span", { class: `dot dot-${h.status}` }), HEALTH_LABEL[h.status]);
+  // o motivo fica junto do estado (antes aparecia solto, no fim do painel)
+  status.replaceChildren(
+    ...[
+      el("span", { class: "status-line" }, el("span", { class: `dot dot-${h.status}` }), HEALTH_LABEL[h.status]),
+      h.reasons?.length ? el("ul", { class: "reasons" }, h.reasons.map((r) => el("li", {}, r))) : null,
+    ].filter(Boolean),
+  );
   $("#panel-icon").replaceChildren(nodeIcon(node, true));
-  const parts = [];
-  if (h.reasons?.length) parts.push(el("ul", { class: "reasons" }, h.reasons.map((r) => el("li", {}, r))));
+  const parts = [el("h3", { class: "subhead" }, "Métricas agora")];
   parts.push(meter("CPU", h.cpu_pct), meter("Memória", h.memory_pct), meter("Disco", h.disk_pct));
   const alerts = h.alerts || [];
   if (alerts.length) {
@@ -1044,6 +1190,13 @@ async function runVerb(id, verb) {
 
 const btn = (label, cls, onclick) => el("button", { type: "button", class: `btn btn-ghost btn-sm ${cls}`, onclick }, label);
 
+function activePhases() {
+  return state.runs
+    .filter((r) => r.status === "running" || r.status === "verifying")
+    .map((r) => `${r.id}:${r.status}`)
+    .join("|");
+}
+
 async function loadRuns() {
   let runs;
   try {
@@ -1052,8 +1205,11 @@ async function loadRuns() {
     if (e.status === 401) return handleExpired();
     throw e;
   }
+  const phasesBefore = activePhases();
   state.runs = runs;
   notifyVerifications(runs);
+  // runbook começou ou terminou num nó: o cartão ganha (ou perde) o anel
+  if (activePhases() !== phasesBefore && !$("#view-main").hidden) renderMap({ animate: true });
   const node = selectedNode();
   if (node) renderNodeRuns(node);
   const me = state.me.username;
@@ -1205,18 +1361,76 @@ async function loadAudit(reset) {
 $("#btn-audit-more").addEventListener("click", () => loadAudit(false));
 $("#btn-audit-reload").addEventListener("click", () => loadAudit(true));
 
-// ---------- polling ----------
+// ---------- ao vivo (SSE) e polling de reserva ----------
 
-// O navegador lê /api/health (cache em memória no servidor), nunca o Prometheus direto.
+// O servidor empurra a saúde logo depois de cada consulta à fonte de dados e avisa quando
+// uma execução muda (/api/stream). Se o stream não estiver disponível (proxy que não deixa
+// passar, limite de conexões), o painel volta a consultar de tempos em tempos e tenta o
+// stream de novo depois de um minuto. O navegador nunca fala com o Prometheus direto.
 let pollTimer = null;
 let healthTimer = null;
+let stream = null;
+let streamRetry = null;
+let slowRunsTimer = null;
+
+// só a parte de saúde do painel: não apaga o que o operador está digitando
+function afterHealth() {
+  renderMap({ animate: true });
+  const node = selectedNode();
+  if (node) renderNodeHealth(node);
+}
 
 async function refreshHealth() {
   await loadHealth();
-  renderMap();
-  // só a parte de saúde do painel: não apaga o que o operador está digitando
-  const node = selectedNode();
-  if (node) renderNodeHealth(node);
+  afterHealth();
+}
+
+function startLive() {
+  stopLive();
+  if (typeof EventSource !== "function") return startPolling();
+  const es = new EventSource("/api/stream");
+  stream = es;
+  es.addEventListener("health", (ev) => {
+    stopPolling(); // stream de pé: não precisa consultar
+    let data;
+    try {
+      data = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    state.health = data;
+    detectChanges();
+    renderHealthHeader();
+    afterHealth();
+  });
+  es.addEventListener("runs", () => loadRuns().catch(() => {}));
+  es.addEventListener("expired", () => handleExpired());
+  es.addEventListener("error", () => {
+    if (stream !== es) return;
+    if (es.readyState !== EventSource.CLOSED) {
+      // o navegador reconecta sozinho; enquanto isso, deixa claro que pode estar defasado
+      $("#live").className = "live stale";
+      $("#live-text").textContent = "reconectando…";
+      return;
+    }
+    stream = null;
+    startPolling(); // se a sessão caiu, o polling recebe 401 e leva ao login
+    streamRetry = setTimeout(startLive, 60000);
+  });
+  // a lista de execuções muda pelo stream; esta releitura lenta só atualiza o "há N min"
+  slowRunsTimer = setInterval(() => {
+    if (!document.hidden) loadRuns().catch(() => {});
+  }, 30000);
+}
+
+function stopLive() {
+  if (stream) stream.close();
+  stream = null;
+  if (streamRetry) clearTimeout(streamRetry);
+  if (slowRunsTimer) clearInterval(slowRunsTimer);
+  streamRetry = null;
+  slowRunsTimer = null;
+  stopPolling();
 }
 
 function startPolling() {
@@ -1238,7 +1452,7 @@ function stopPolling() {
 }
 
 function handleExpired() {
-  stopPolling();
+  stopLive();
   applySession(null);
   flash("Sessão expirada. Entre novamente.", "warn");
   show("view-login");

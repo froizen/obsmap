@@ -248,7 +248,9 @@ e2e/            testes no navegador (Playwright) contra a demo Docker
 ## Limitações conhecidas e próximos passos
 
 - Execução em um nó por vez pela interface (a API já aceita vários alvos, com limite).
-- Atualização do mapa por polling; SSE ou push do Alertmanager ficaria mais rápido.
+- O mapa recebe a saúde ao vivo (SSE) logo depois de cada consulta à fonte de dados; o tempo
+  até o vermelho ainda depende do intervalo de coleta do Prometheus/Zabbix e do
+  `OBSMAP_HEALTH_INTERVAL`.
 - O Zabbix é testado no CI contra o Zabbix real da demo (7.0 LTS e 8.0); ainda falta rodar
   contra uma instalação de produção, com templates e permissões de verdade.
 - Outras limitações e o que já tem mitigação: [docs/seguranca.md](docs/seguranca.md#limitações-conhecidas-para-resolver-depois).

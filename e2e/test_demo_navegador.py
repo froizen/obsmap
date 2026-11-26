@@ -44,6 +44,8 @@ def test_alerta_runbook_e_volta_a_verde(page: Any) -> None:
         ack.check()
     dialog.locator("button[type=submit]").click()
     expect(dialog).to_be_hidden()
+    # enquanto roda/verifica, o cartão ganha o anel (chega pelo stream, sem recarregar)
+    expect(card).to_have_class(re.compile(r"\brun-(running|verifying)\b"), timeout=30_000)
 
     # roda por SSH e o painel reconsulta o Prometheus até o nó normalizar
     run = page.locator("#panel-runs .node-run", has_text="Reiniciar node_exporter").first
@@ -107,6 +109,29 @@ def test_sem_violacao_de_csp_e_com_cabecalhos(page: Any) -> None:
         page.locator(f'[data-tab="{tab}"]').click()
         page.wait_for_timeout(500)
     assert not errors, errors
+
+
+def test_saude_chega_pelo_stream(page: Any) -> None:
+    """/api/stream entrega a saúde como SSE, inclusive atrás do Caddy (sem acumular)."""
+    got = page.evaluate(
+        """async () => {
+          const ctl = new AbortController();
+          setTimeout(() => ctl.abort(), 15000); // preso num buffer: falha em vez de travar
+          const r = await fetch('/api/stream', { signal: ctl.signal });
+          const reader = r.body.getReader();
+          const dec = new TextDecoder();
+          let text = '';
+          while (!text.includes('event: health')) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            text += dec.decode(value);
+          }
+          ctl.abort();
+          return { type: r.headers.get('content-type'), text };
+        }"""
+    )
+    assert got["type"].startswith("text/event-stream"), got["type"]
+    assert "event: health" in got["text"] and '"nodes"' in got["text"]
 
 
 def test_link_direto_abre_o_no(page: Any) -> None:

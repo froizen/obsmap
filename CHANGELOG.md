@@ -4,6 +4,25 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
+## [Não lançado]
+
+### Mapa
+- Atualização ao vivo por SSE (`/api/stream`): o nó fica vermelho logo depois da consulta à
+  fonte de dados, sem esperar o próximo ciclo de polling. Se o stream não passar pelo proxy, o
+  painel volta sozinho ao polling.
+- Animações: o nó fora do ar pulsa (crítico pulsa mais devagar), o cartão que muda de estado
+  pisca e desliza para o começo do grupo, um anel gira em volta do nó enquanto o runbook roda,
+  e os contadores do topo reagem à mudança. Tudo desliga com "reduzir movimento" do sistema.
+- Avisos em linguagem de operação: "web-02 caiu (fora do ar)", "web-02 voltou a verde".
+
+### Corrigido
+- Painel do nó: o motivo do estado ("alvo fora do ar") aparecia solto no fim do painel; agora
+  fica junto do estado, e as métricas ganharam título.
+
+### Deploy
+- Caddy (demo e produção) não comprime mais o stream ao vivo. Quem usa nginx: veja
+  [docs/producao.md](https://github.com/froizen/obsmap/blob/main/docs/producao.md#opção-b-systemd-sem-docker).
+
 ## [0.1.0] - 2026-11-26
 
 Primeira versão. O fluxo completo funciona: alerta dispara, o nó fica vermelho no mapa, o
