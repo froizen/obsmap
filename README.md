@@ -99,6 +99,11 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
 | B. Demo Docker | O fluxo completo com SSH e métricas reais | `cd deploy/demo && docker compose up -d --build` |
 | C. Sua infra | Apontar para o seu Prometheus/Zabbix e seus servidores | `obsmap serve --ssl-certfile ... --ssl-keyfile ...` |
 
+**Produção:** [docs/producao.md](docs/producao.md) traz a instalação com Docker Compose (imagem
+publicada + Caddy com HTTPS) ou systemd (com isolamento), o backup (`obsmap backup`, com o
+painel no ar) e a atualização. **Vai testar e dar retorno?** Comece pelo
+[guia de teste](docs/guia-teste.md).
+
 Início rápido (modo A):
 
 ```bash
@@ -150,6 +155,7 @@ Para usar na demo sem build: `export OBSMAP_IMAGE=ghcr.io/froizen/obsmap:main`, 
 | `obsmap invite NOME` | gera link de convite de uso único (a pessoa define senha e MFA); reseta o acesso atual |
 | `obsmap reset-totp NOME` | remove o TOTP e derruba as sessões do usuário |
 | `obsmap verify-audit` | confere a cadeia de hash (sai com código 2 se adulterada) |
+| `obsmap backup DESTINO` | copia banco e auditoria com o painel no ar, consistentes, e confere a cópia |
 | `obsmap check-config` | valida inventário, ações e credenciais |
 | `obsmap check-datasource` | consulta Prometheus/Zabbix uma vez e mostra o status de cada nó |
 | `obsmap check-notify` | manda uma notificação de teste para cada canal configurado |
@@ -231,10 +237,11 @@ src/obsmap/
   executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, verificação)
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
+deploy/producao/ docker compose de produção (imagem publicada + Caddy); deploy/systemd/ unit
 deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy;
                 docker-compose.zabbix.yml soma Zabbix (server, web, postgres) e agente nos nós
 tools/          fake_sources.py (Prometheus + Zabbix falsos) e fake_ctl.py (controle deles)
-docs/           tutorial, segurança, observabilidade, roteiro do vídeo
+docs/           tutorial, produção, guia de teste, segurança, observabilidade, roteiro do vídeo
 e2e/            testes no navegador (Playwright) contra a demo Docker
 ```
 

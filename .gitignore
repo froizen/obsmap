@@ -15,3 +15,7 @@ credentials.yaml
 # Configuração local (pode apontar para caminhos da sua máquina).
 obsmap.env
 e2e-artifacts/
+# Deploy de produção: configuração e segredos de quem instala
+deploy/producao/config/
+deploy/producao/secrets/
+deploy/producao/backups/

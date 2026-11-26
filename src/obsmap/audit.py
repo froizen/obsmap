@@ -180,6 +180,12 @@ class AuditLog:
             return int(rec["seq"]), str(rec["hash"])
         return 0, GENESIS
 
+    @contextmanager
+    def hold(self) -> Iterator[None]:
+        """Segura as mesmas travas das gravações (para um backup consistente com o banco)."""
+        with self._lock, _process_lock(self._lock_path):
+            yield
+
     def append(
         self, event: str, actor: str | None, data: dict[str, Any] | None = None
     ) -> dict[str, Any]:

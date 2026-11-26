@@ -122,6 +122,20 @@ def cmd_verify_audit(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_backup(args: argparse.Namespace) -> int:
+    from obsmap.backup import backup
+
+    settings = load_settings()
+    result = backup(settings.db_path, settings.audit_path, args.destino)
+    print(f"backup em {result.path} (obsmap.db, audit.log, SHA256SUMS)")
+    if not result.check.ok:
+        print(f"FALHA na conferência da cópia: {result.check.message}", file=sys.stderr)
+        return 2
+    print(f"conferido: {result.check.message}")
+    print("lembrete: credenciais e chaves SSH não entram no backup (guarde no seu cofre)")
+    return 0
+
+
 def _describe_sources(settings: Settings) -> list[str]:
     out = []
     if settings.prometheus.url:
@@ -324,6 +338,12 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--file", type=_path, default=None)
     v.add_argument("--no-db", action="store_true", help="não comparar com o último elo do banco")
     v.set_defaults(func=cmd_verify_audit)
+
+    b = sub.add_parser(
+        "backup", help="copia banco e auditoria (consistentes, com o painel no ar) e confere"
+    )
+    b.add_argument("destino", type=_path, help="pasta onde criar obsmap-AAAAMMDD-HHMMSS/")
+    b.set_defaults(func=cmd_backup)
 
     sub.add_parser("check-config", help="valida inventário, ações e credenciais").set_defaults(
         func=cmd_check_config

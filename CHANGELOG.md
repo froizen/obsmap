@@ -50,6 +50,8 @@ auditado.
 ### Distribuição e qualidade
 - Imagem `ghcr.io/froizen/obsmap` (amd64 e arm64), não-root e sem pip, com SBOM e
   proveniência anexadas, scan de vulnerabilidades e publicação só de commit aprovado no CI.
+- Deploy de produção com Docker Compose (imagem publicada + Caddy com HTTPS) ou systemd (com
+  isolamento), `obsmap backup` com o painel no ar, e guia para quem vai testar.
 - Demo reproduzível com Docker Compose (nós com SSH e `node_exporter` reais), opcionalmente
   com um Zabbix completo.
 - CI com lint, tipos, testes, `pip-audit`, scan da imagem, demo de ponta a ponta e testes no

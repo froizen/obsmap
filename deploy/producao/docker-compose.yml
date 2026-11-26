@@ -1,0 +1,79 @@
+# obsmap em produção: painel (imagem publicada, versão fixa) + Caddy com HTTPS na frente.
+# Passo a passo em docs/producao.md. Resumo:
+#
+#   cp exemplo.env .env                    # domínio e versão
+#   cp obsmap.env.exemplo obsmap.env       # configuração do painel
+#   mkdir -p config secrets                # inventário/runbooks/credenciais e segredos
+#   sudo chown -R 10001:10001 secrets && sudo chmod 700 secrets && sudo chmod 600 secrets/*
+#   docker compose up -d
+#   docker compose exec -it painel obsmap create-user admin --role admin --groups '*' --actions '*'
+#
+# O painel não publica porta: só o Caddy fala com ele, e só o IP fixo do Caddy pode dizer
+# "esta requisição veio por https" (OBSMAP_FORWARDED_ALLOW_IPS).
+
+name: obsmap
+
+services:
+  painel:
+    image: ghcr.io/froizen/obsmap:${OBSMAP_VERSION:-0.1.0}
+    restart: unless-stopped
+    env_file: obsmap.env
+    environment:
+      # fixos neste layout (o resto vem do obsmap.env)
+      OBSMAP_INVENTORY: /config/inventory.yaml
+      OBSMAP_ACTIONS: /config/actions.yaml
+      OBSMAP_CREDENTIALS: /config/credentials.yaml
+      OBSMAP_BEHIND_PROXY: "true"
+      OBSMAP_FORWARDED_ALLOW_IPS: 172.31.0.10
+    volumes:
+      # inventory.yaml, actions.yaml e credentials.yaml (este só aponta para /secrets/...)
+      - {type: bind, source: ./config, target: /config, read_only: true, bind: {create_host_path: false}}
+      # chaves SSH, senha WinRM, tokens (dono 10001 = usuário do container, modo 0600)
+      - {type: bind, source: ./secrets, target: /secrets, read_only: true, bind: {create_host_path: false}}
+      - obsmap-data:/data   # banco, auditoria (backup: docs/producao.md)
+    networks:
+      edge:
+        ipv4_address: 172.31.0.20
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2.10.0-alpine
+    restart: unless-stopped
+    environment:
+      OBSMAP_DOMAIN: ${OBSMAP_DOMAIN:?defina OBSMAP_DOMAIN no arquivo .env}
+    ports:
+      - "80:80"     # desafio do Let's Encrypt e redirecionamento para https
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - {type: bind, source: ./Caddyfile, target: /etc/caddy/Caddyfile, read_only: true, bind: {create_host_path: false}}
+      - caddy-data:/data      # certificados: guarde no backup
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 172.31.0.10
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    depends_on:
+      painel:
+        condition: service_healthy
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
+
+volumes:
+  obsmap-data: {}
+  caddy-data: {}
+  caddy-config: {}

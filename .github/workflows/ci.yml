@@ -40,6 +40,16 @@ jobs:
         run: docker build -t obsmap:ci .
       - name: Imagem roda como não-root
         run: test "$(docker run --rm --entrypoint id obsmap:ci -u)" != "0"
+      - name: Deploy de produção (compose, Caddyfile e unit do systemd)
+        working-directory: deploy/producao
+        run: |
+          cp exemplo.env .env && cp obsmap.env.exemplo obsmap.env && mkdir -p config secrets
+          docker compose config --quiet
+          docker run --rm -e OBSMAP_DOMAIN=obsmap.exemplo \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10.0-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          # nota de exposição do systemd (quanto menor, mais isolado); só informativo
+          systemd-analyze security --offline=true ../systemd/obsmap.service | tail -n 1 || true
       - name: Imagem sem pip
         run: "! docker run --rm --entrypoint python obsmap:ci -m pip --version"
       - name: Scan de vulnerabilidades (mesma régua da publicação)

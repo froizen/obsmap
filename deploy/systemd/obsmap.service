@@ -1,0 +1,59 @@
+# obsmap como serviço systemd (sem Docker). Instalação em docs/producao.md, opção B.
+#
+#   /opt/obsmap/venv          o painel (venv com o obsmap instalado)
+#   /etc/obsmap/              obsmap.env, inventory.yaml, actions.yaml, credentials.yaml
+#   /etc/obsmap/secrets/      chaves e tokens (dono obsmap, modo 0600)
+#   /var/lib/obsmap/          banco e auditoria (criado pelo systemd, modo 0700)
+#
+# Escuta só em 127.0.0.1: o HTTPS fica com um proxy no mesmo host (Caddy ou nginx), que é o
+# único autorizado a dizer "esta requisição veio por https".
+
+[Unit]
+Description=obsmap - mapa de infraestrutura com runbooks auditados
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=obsmap
+Group=obsmap
+Environment=OBSMAP_ENV_FILE=/etc/obsmap/obsmap.env
+Environment=OBSMAP_DATA_DIR=/var/lib/obsmap
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/obsmap/venv/bin/obsmap serve --host 127.0.0.1 --port 8000 --behind-proxy --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=5
+
+# Dados: /var/lib/obsmap, criado com 0700 e dono obsmap; é o único lugar com escrita.
+StateDirectory=obsmap
+StateDirectoryMode=0700
+UMask=0077
+
+# Isolamento: o processo não ganha privilégio, não vê /home, não muda o sistema, não carrega
+# módulo do kernel e só usa as chamadas de sistema de um serviço comum.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadOnlyPaths=/etc/obsmap
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

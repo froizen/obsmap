@@ -1,0 +1,17 @@
+{
+	# sem API de administração do Caddy exposta
+	admin off
+}
+
+{$OBSMAP_DOMAIN} {
+	# Certificado: por padrão o Caddy emite pelo Let's Encrypt. Para isso o domínio precisa
+	# apontar para este servidor e as portas 80/443 precisam ser alcançáveis da internet.
+	#
+	# Rede interna, sem acesso de fora? Troque por UMA destas linhas:
+	#   tls internal                         CA própria do Caddy (distribua a raiz aos navegadores)
+	#   tls /certs/cert.pem /certs/key.pem   certificado da sua CA (monte ./certs em /certs)
+
+	encode gzip
+	reverse_proxy painel:8000
+	header -Server
+}
