@@ -125,6 +125,10 @@
                 <kbd>/</kbd>
               </label>
               <button id="btn-clear-filter" type="button" class="btn btn-ghost" hidden>Limpar filtro</button>
+              <div class="view-toggles" role="group" aria-label="Como mostrar o mapa">
+                <button id="btn-problems" type="button" class="toggle" aria-pressed="false" title="Mostrar só nós em atenção, críticos, fora do ar ou com runbook rodando">Só problemas</button>
+                <button id="btn-compact" type="button" class="toggle" aria-pressed="false" title="Cartões menores, sem gráfico (bom para muitas máquinas)">Compacto</button>
+              </div>
             </div>
             <div id="map" class="map"></div>
           </section>

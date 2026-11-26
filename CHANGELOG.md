@@ -14,6 +14,13 @@ entre versões menores, e ficam marcadas aqui.
   pisca e desliza para o começo do grupo, um anel gira em volta do nó enquanto o runbook roda,
   e os contadores do topo reagem à mudança. Tudo desliga com "reduzir movimento" do sistema.
 - Avisos em linguagem de operação: "web-02 caiu (fora do ar)", "web-02 voltou a verde".
+- Gráfico de CPU dos últimos 15 minutos em cada cartão (Prometheus `query_range`, uma
+  consulta por minuto no servidor para todas as abas). Sem histórico (ex.: só Zabbix), o
+  cartão continua com a barra.
+- Feito para muitas máquinas: filtro "Só problemas", modo compacto e grupos que recolhem.
+  Um grupo recolhido mostra um resumo ("1 fora do ar · 15 ok") e só os nós que pedem
+  atenção; com mais de 30 nós, todos os grupos começam recolhidos. As escolhas ficam salvas
+  no navegador.
 
 ### Corrigido
 - Painel do nó: o motivo do estado ("alvo fora do ar") aparecia solto no fim do painel; agora

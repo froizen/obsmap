@@ -134,6 +134,16 @@ def test_saude_chega_pelo_stream(page: Any) -> None:
     assert "event: health" in got["text"] and '"nodes"' in got["text"]
 
 
+def test_grafico_de_cpu_e_so_problemas(page: Any) -> None:
+    """Cartão com o gráfico de CPU (query_range no Prometheus real); filtro "Só problemas"."""
+    page.locator('[data-tab="map"]').click()
+    expect(node_card(page, "web-01").locator(".spark-svg")).to_be_visible(timeout=90_000)
+    page.locator("#btn-problems").click()
+    expect(page.locator("#map")).to_contain_text("nenhum nó com problema")
+    page.locator("#btn-problems").click()
+    expect(node_card(page, "web-01")).to_be_visible()
+
+
 def test_link_direto_abre_o_no(page: Any) -> None:
     """Link das notificações e do Alertmanager: #no= aceita o nome ou o valor de um label."""
     page.goto(URL + "/#no=web-02:9100")  # como viria de {{ .Labels.instance }}

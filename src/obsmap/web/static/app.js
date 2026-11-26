@@ -21,7 +21,37 @@ const state = {
   runs: [],
   runVerif: null, // id -> resultado da verificação já visto (para avisar quando chega)
   confirm: null, // {node, action} aguardando confirmação no diálogo
+  history: null, // CPU dos últimos minutos por nó (/api/history), para o gráfico do cartão
+  historyStamp: 0,
+  view: loadViewPrefs(), // só problemas, compacto, grupos recolhidos (salvo neste navegador)
 };
+
+// Preferências de visualização: conveniência deste navegador, nunca dado de segurança.
+function loadViewPrefs() {
+  const base = { problems: false, compact: false, collapsed: {} };
+  try {
+    const raw = JSON.parse(localStorage.getItem("obsmap-view") || "{}");
+    return {
+      problems: raw.problems === true,
+      compact: raw.compact === true,
+      collapsed: raw.collapsed && typeof raw.collapsed === "object" ? raw.collapsed : {},
+    };
+  } catch {
+    return base;
+  }
+}
+
+function saveViewPrefs() {
+  try {
+    localStorage.setItem("obsmap-view", JSON.stringify(state.view));
+  } catch {
+    /* sem armazenamento: vale só nesta aba */
+  }
+}
+
+// Inventário grande: os grupos começam recolhidos, mostrando só o que pede atenção (a
+// pessoa abre o grupo que quiser; a escolha fica salva neste navegador).
+const AUTO_COLLAPSE_NODES = 30;
 
 const RISK_LABEL = { low: "baixo", medium: "médio", high: "alto" };
 const RISK_ORDER = { low: 0, medium: 1, high: 2 };
@@ -314,6 +344,8 @@ $("#btn-logout").addEventListener("click", async () => {
   }
   applySession(null);
   stopLive();
+  stopHistory();
+  state.history = null;
   state.lastStatus = null;
   state.selected = null;
   show("view-login");
@@ -336,6 +368,7 @@ async function loadMain() {
   if (isAdmin) await loadAudit(true);
   setTab("map");
   startLive();
+  startHistory();
   applyDeepLink();
 }
 
@@ -511,8 +544,15 @@ function renderStats() {
   mapView.counts = counts;
 }
 
+// "Problema": o que pede atenção de alguém agora.
+const PROBLEM = new Set(["warning", "critical", "down"]);
+function isProblem(name) {
+  return PROBLEM.has(nodeHealth(name).status) || runPhase(name) !== null;
+}
+
 function matchesFilter(n) {
   const { status, text } = state.filter;
+  if (state.view.problems && !isProblem(n.name)) return false;
   if (status && nodeHealth(n.name).status !== status) return false;
   if (!text) return true;
   const hay = [n.name, n.group, n.os, n.kind, n.distro, DISTROS[n.distro], n.description, ...Object.values(n.labels || {})]
@@ -636,13 +676,68 @@ function resetMapView() {
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Gráfico de CPU do cartão: últimos 15 min (/api/history) + o valor ao vivo no fim.
+// SVG montado por createElementNS: nada de innerHTML, e a CSP não precisa de exceção.
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+function cpuSeries(name) {
+  const row = state.history?.nodes?.[name];
+  if (!row || !row.length) return null;
+  // o último ponto é sempre o ao vivo: nó fora do ar termina em buraco e "—", não no
+  // valor antigo do histórico
+  const live = nodeHealth(name).cpu_pct;
+  return [...row.slice(1), live === undefined ? null : live];
+}
+
+function sparkline(name) {
+  const series = cpuSeries(name);
+  if (!series || !series.some((v) => v !== null)) return null;
+  const W = 120;
+  const H = 30;
+  const x = (i) => ((i * W) / (series.length - 1)).toFixed(1);
+  const y = (v) => (H - 2 - (Math.max(0, Math.min(100, v)) / 100) * (H - 4)).toFixed(1);
+  let line = "";
+  let area = "";
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const pts = run.map(([i, v]) => `${x(i)},${y(v)}`).join("L");
+      line += `M${pts}`;
+      area += `M${x(run[0][0])},${H}L${pts}L${x(run[run.length - 1][0])},${H}Z`;
+    }
+    run = [];
+  };
+  series.forEach((v, i) => (v === null ? flush() : run.push([i, v])));
+  flush();
+  const last = series[series.length - 1];
+  const level = last === null ? "none" : last >= 90 ? "bad" : last >= 75 ? "warn" : "ok";
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", "aria-hidden": "true", class: "spark-svg" });
+  svg.append(svgEl("path", { d: area, class: "spark-area" }), svgEl("path", { d: line, class: "spark-line" }));
+  if (last !== null) svg.append(svgEl("path", { d: `M${W},${y(last)}l0,0`, class: "spark-end" }));
+  return el(
+    "span",
+    { class: `spark spark-${level}`, title: "CPU nos últimos 15 minutos" },
+    el("span", {}, "CPU"),
+    svg,
+    el("span", {}, last === null ? "—" : `${Math.round(last)}%`),
+  );
+}
+
 function fillCard(card, n) {
   const h = nodeHealth(n.name);
   const firing = (h.alerts || []).filter((a) => a.state === "firing").length;
   const selected = state.selected === n.name;
   const phase = runPhase(n.name);
   const round = (v) => (v === null || v === undefined ? null : Math.round(v));
-  const meters = [miniBar("CPU", round(h.cpu_pct)), miniBar("MEM", round(h.memory_pct)), miniBar("DSK", round(h.disk_pct))].filter(Boolean);
+  // com histórico, a CPU vira gráfico; sem (ex.: só Zabbix), continua a barra
+  const meters = state.view.compact
+    ? []
+    : [sparkline(n.name) || miniBar("CPU", round(h.cpu_pct)), miniBar("MEM", round(h.memory_pct)), miniBar("DSK", round(h.disk_pct))].filter(Boolean);
   const hasRunbook = state.me?.role !== "reader" && suggestedRunbooks(n).length > 0;
   const changed = card.classList.contains("changed");
   card.className = `node node-${h.status}${selected ? " selected" : ""}${phase ? ` run-${phase}` : ""}${changed ? " changed" : ""}`;
@@ -701,6 +796,8 @@ function nodeCard(n) {
     state.selected === n.name,
     runPhase(n.name),
     state.actions.length,
+    state.historyStamp,
+    state.view.compact,
   ]);
   if (card._sig !== sig) {
     card._sig = sig;
@@ -746,27 +843,61 @@ function zoneView(name, group) {
   if (!z) {
     const dots = el("span", { class: "zone-dots", "aria-hidden": "true" });
     const nodes = el("div", { class: "nodes" });
+    const summary = el("p", { class: "zone-summary muted" });
+    const toggle = el(
+      "button",
+      { type: "button", class: "zone-toggle", "aria-controls": `zone-${name}` },
+      icon("chevron"),
+      el("span", {}, name),
+    );
+    toggle.addEventListener("click", () => {
+      // a escolha manual vale até a pessoa mudar de novo (salva neste navegador)
+      state.view.collapsed[name] = toggle.getAttribute("aria-expanded") === "true";
+      saveViewPrefs();
+      renderMap();
+    });
+    nodes.id = `zone-${name}`;
     const section = el(
       "section",
       { class: "zone" },
-      el("div", { class: "zone-head" }, el("h3", {}, name), el("span", { class: "muted" }, group.description || ""), dots),
+      el("div", { class: "zone-head" }, el("h3", {}, toggle), el("span", { class: "muted" }, group.description || ""), dots),
+      summary,
       nodes,
     );
-    z = { section, dots, nodes };
+    z = { section, dots, nodes, summary, toggle };
     mapView.zones.set(name, z);
   }
   return z;
 }
 
+// Resumo do grupo recolhido: "38 ok · 1 sem dados".
+function zoneSummary(nodes, showing) {
+  const counts = {};
+  for (const n of nodes) {
+    const s = nodeHealth(n.name).status;
+    counts[s] = (counts[s] || 0) + 1;
+  }
+  const parts = ["down", "critical", "warning", "unknown", "ok"]
+    .filter((s) => counts[s])
+    .map((s) => `${counts[s]} ${HEALTH_LABEL[s]}`);
+  const text = parts.join(" · ");
+  return showing ? `${text} (recolhido: mostrando só os que pedem atenção)` : text;
+}
+
 function renderMap({ animate = false } = {}) {
   const map = $("#map");
-  const filtering = Boolean(state.filter.status || state.filter.text);
-  $("#btn-clear-filter").hidden = !filtering;
+  map.classList.toggle("compact", state.view.compact);
+  const filtering = Boolean(state.filter.status || state.filter.text || state.view.problems);
+  $("#btn-clear-filter").hidden = !(state.filter.status || state.filter.text);
+  for (const [id, on] of [["#btn-problems", state.view.problems], ["#btn-compact", state.view.compact]]) {
+    $(id).setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  const big = state.inventory.nodes.length > AUTO_COLLAPSE_NODES;
   const sections = [];
   for (const [name, group] of Object.entries(state.inventory.groups)) {
     const all = state.inventory.nodes.filter((n) => n.group === name);
     if (all.length === 0) continue;
-    const nodes = all
+    const matching = all
       .filter(matchesFilter)
       .sort(
         (a, b) =>
@@ -774,22 +905,31 @@ function renderMap({ animate = false } = {}) {
           SEVERITY[nodeHealth(a.name).status] - SEVERITY[nodeHealth(b.name).status] ||
           a.name.localeCompare(b.name),
       );
-    if (nodes.length === 0) continue;
+    if (matching.length === 0 && filtering) continue;
+    // Recolhido nunca esconde problema: mostra só os nós que pedem atenção. Com inventário
+    // grande, todo grupo começa recolhido (uma queda não abre 100 cartões de uma vez).
+    const manual = state.view.collapsed[name];
+    const collapsed = typeof manual === "boolean" ? manual : big;
+    const nodes = collapsed ? matching.filter((n) => isProblem(n.name)) : matching;
     const z = zoneView(name, group);
     z.dots.replaceChildren(...all.map((n) => el("span", { class: `dot dot-${nodeHealth(n.name).status}`, title: n.name })));
+    z.toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    z.toggle.title = collapsed ? "Mostrar todos os nós do grupo" : "Recolher o grupo";
+    z.section.classList.toggle("collapsed", collapsed);
+    z.summary.hidden = !collapsed;
+    z.summary.textContent = collapsed ? zoneSummary(all, nodes.length > 0) : "";
     const cards = nodes.map(nodeCard);
     sections.push(z.section);
     // a zona ainda fora da página não tem posição de origem: entra sem deslizar
     placeChildren(z.nodes, cards, animate && z.section.isConnected);
   }
   if (sections.length === 0) {
-    sections.push(
-      el(
-        "div",
-        { class: "zone zone-empty muted" },
-        state.inventory.nodes.length ? "Nenhum nó corresponde ao filtro." : "O inventário está vazio.",
-      ),
-    );
+    const msg = !state.inventory.nodes.length
+      ? "O inventário está vazio."
+      : state.view.problems && !state.filter.status && !state.filter.text
+        ? "Tudo em ordem: nenhum nó com problema agora."
+        : "Nenhum nó corresponde ao filtro.";
+    sections.push(el("div", { class: "zone zone-empty muted" }, msg));
   }
   placeChildren(map, sections, false);
   if (animate) {
@@ -803,6 +943,18 @@ function renderMap({ animate = false } = {}) {
 
 $("#map-search").addEventListener("input", (ev) => {
   state.filter.text = ev.target.value.trim().toLowerCase();
+  renderMap();
+});
+
+$("#btn-problems").addEventListener("click", () => {
+  state.view.problems = !state.view.problems;
+  saveViewPrefs();
+  renderMap();
+});
+
+$("#btn-compact").addEventListener("click", () => {
+  state.view.compact = !state.view.compact;
+  saveViewPrefs();
   renderMap();
 });
 
@@ -1385,6 +1537,28 @@ async function refreshHealth() {
   afterHealth();
 }
 
+// Histórico de CPU para o gráfico dos cartões: o servidor guarda em cache por 1 min.
+let historyTimer = null;
+async function loadHistory() {
+  try {
+    const h = await api("/api/history");
+    state.history = h.supported ? h : null;
+    state.historyStamp += 1;
+    if (!$("#view-main").hidden) renderMap();
+  } catch (e) {
+    if (e.status === 401) handleExpired();
+    /* sem histórico, o cartão mostra a barra de CPU */
+  }
+}
+
+function startHistory() {
+  if (historyTimer) clearInterval(historyTimer);
+  loadHistory();
+  historyTimer = setInterval(() => {
+    if (!document.hidden) loadHistory();
+  }, 60000);
+}
+
 function startLive() {
   stopLive();
   if (typeof EventSource !== "function") return startPolling();
@@ -1423,6 +1597,12 @@ function startLive() {
   }, 30000);
 }
 
+// startLive() chama stopLive() ao reconectar: o histórico tem parada própria (stopHistory)
+function stopHistory() {
+  if (historyTimer) clearInterval(historyTimer);
+  historyTimer = null;
+}
+
 function stopLive() {
   if (stream) stream.close();
   stream = null;
@@ -1453,6 +1633,7 @@ function stopPolling() {
 
 function handleExpired() {
   stopLive();
+  stopHistory();
   applySession(null);
   flash("Sessão expirada. Entre novamente.", "warn");
   show("view-login");

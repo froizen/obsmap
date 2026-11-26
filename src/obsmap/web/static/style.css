@@ -379,6 +379,54 @@ kbd { font-size: 11px; color: var(--muted); border: 1px solid var(--border); bor
 .mini span:last-child { text-align: right; }
 .node-meters { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
 
+/* gráfico de CPU dos últimos 15 min (mesmas colunas da barra, para alinhar com MEM/DSK) */
+.spark { --c: var(--ok); display: grid; grid-template-columns: 30px 1fr 30px; align-items: end; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.spark span:last-child { text-align: right; }
+.spark-warn { --c: var(--warn); }
+.spark-bad { --c: var(--bad); }
+.spark-none { --c: var(--unknown); }
+.spark-svg { width: 100%; height: 24px; display: block; overflow: visible; }
+.spark-area { fill: color-mix(in srgb, var(--c) 18%, transparent); stroke: none; }
+.spark-line { fill: none; stroke: var(--c); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.spark-end { fill: none; stroke: var(--c); stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+/* barra de ferramentas do mapa: só problemas / compacto */
+.view-toggles { display: inline-flex; gap: 6px; flex: none; }
+.toggle {
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  padding: 8px 12px; border-radius: var(--radius-sm); color: var(--muted);
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.toggle:hover { color: var(--text); border-color: var(--border-strong); }
+.toggle[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+@media (max-width: 640px) {
+  .map-tools { flex-wrap: wrap; }
+  .search { flex-basis: 100%; }
+}
+
+/* grupo recolhido: cabeçalho + resumo, e só os nós que pedem atenção */
+.zone-toggle {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer;
+}
+.zone-toggle .icon { width: 15px; height: 15px; transition: transform 0.2s; }
+.zone-toggle[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+.zone-toggle:hover { color: var(--accent); }
+.zone-summary { margin: -4px 0 0; font-size: 13px; }
+.zone.collapsed .zone-head { margin-bottom: 6px; }
+.zone.collapsed .nodes:not(:empty) { margin-top: 12px; }
+
+/* compacto: só ícone, nome e estado (para dezenas de máquinas) */
+.map.compact .nodes { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.map.compact .node { padding: 8px 10px; gap: 2px; }
+.map.compact .node-desc, .map.compact .node-foot .chip { display: none; }
+.map.compact .node-icon { width: 32px; height: 32px; border-radius: 9px; }
+.map.compact .node-icon .icon { width: 18px; height: 18px; }
+.map.compact .os-badge { width: 18px; height: 18px; right: -5px; bottom: -5px; }
+.map.compact .os-glyph { width: 11px; height: 11px; }
+.map.compact .node-name { font-size: 14px; margin-top: 2px; }
+.map.compact .node-foot { margin-top: 0; min-height: 0; }
+
 .node-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; min-height: 20px; }
 .foot-right { display: inline-flex; align-items: center; gap: 8px; }
 .rb-chip {
