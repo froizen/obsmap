@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from obsmap.actions import Catalog
 from obsmap.audit import AuditLog
@@ -19,6 +19,7 @@ from obsmap.security.ratelimit import LoginLimiter
 from obsmap.security.sessions import SessionStore
 from obsmap.security.users import UserStore
 from obsmap.telemetry import Telemetry
+from obsmap.web.hub import Hub
 
 
 @dataclass
@@ -38,3 +39,4 @@ class AppState:
     telemetry: Telemetry
     invites: InviteStore
     notifier: Notifier | None = None
+    hub: Hub = field(default_factory=Hub)

@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from obsmap.executor.manager import ExecError
 from obsmap.security.passwords import WeakPasswordError
+from obsmap.security.sessions import COOKIE_NAME
 from obsmap.security.users import Role, User, UserError
 from obsmap.web.deps import Admin, Operator, Reader, StateDep
 from obsmap.web.state import AppState
+from obsmap.web.stream import event_stream, visible_nodes
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -55,8 +58,20 @@ def actions(state: StateDep, auth: Reader) -> list[dict[str, Any]]:
 @router.get("/health")
 def health(state: StateDep, auth: Reader) -> dict[str, Any]:
     """Saúde dos nós visíveis ao usuário, lida do cache (não consulta o Prometheus)."""
-    visible = {n.name for n in state.inventory.nodes if auth.user.can_view_group(n.group)}
-    return state.health.view(visible)
+    return state.health.view(visible_nodes(state, auth.user))
+
+
+@router.get("/stream")
+def stream(request: Request, state: StateDep, auth: Reader) -> StreamingResponse:
+    """Mudanças ao vivo (SSE): saúde dos nós e aviso de execuções. Ver web/stream.py."""
+    if not state.hub.can_open(auth.user.id):
+        raise HTTPException(429, "muitas conexões ao vivo abertas")
+    return StreamingResponse(
+        event_stream(state, state.hub, request.cookies.get(COOKIE_NAME), auth.user.id),
+        media_type="text/event-stream",
+        # nginx não acumula a resposta (senão os eventos chegam em blocos)
+        headers={"X-Accel-Buffering": "no"},
+    )
 
 
 # --- execuções --------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -35,6 +36,7 @@ from obsmap.security.sessions import SessionStore
 from obsmap.security.users import UserStore
 from obsmap.telemetry import Telemetry, setup_logging
 from obsmap.web import routes_api, routes_auth, routes_invite
+from obsmap.web.hub import Hub
 from obsmap.web.middleware import (
     HTTPSOnlyMiddleware,
     SecurityHeadersMiddleware,
@@ -101,6 +103,9 @@ def build_state(
     notifier = build_notifier(settings, db, catalog, telemetry, transport=notify_transport)
     if notifier is not None:
         audit.listeners.append(notifier.on_audit)
+    hub = Hub()
+    audit.listeners.append(hub.on_audit)  # mudança de execução -> evento "runs" no stream
+    health.listeners.append(lambda: hub.bump("health"))
     return AppState(
         settings=settings,
         db=db,
@@ -124,6 +129,7 @@ def build_state(
         telemetry=telemetry,
         invites=InviteStore(db),
         notifier=notifier,
+        hub=hub,
     )
 
 
@@ -149,6 +155,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
             log.info(
                 "métricas expostas", extra={"addr": obs.metrics_addr, "port": obs.metrics_port}
             )
+        state.hub.bind(asyncio.get_running_loop())
         state.health.start()
         if state.notifier is not None:
             state.notifier.start()

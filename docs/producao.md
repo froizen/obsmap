@@ -86,8 +86,14 @@ location / {
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto https;
+    # mapa ao vivo (SSE): conexão longa; o painel manda um batimento a cada 15 s
+    proxy_http_version 1.1;
+    proxy_read_timeout 60s;
 }
 ```
+
+Se usar `gzip` no nginx ou `encode` no Caddy, deixe `text/event-stream` de fora: comprimido,
+o mapa ao vivo chega atrasado, em blocos (o `Caddyfile` de `deploy/producao/` já faz isso).
 
 Os comandos administrativos rodam como o usuário do serviço, com a mesma configuração:
 

@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -92,6 +93,8 @@ class HealthService:
         self._state = _State()
         self._lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
+        # chamados depois de cada consulta (com sucesso ou não): alimentam o stream ao vivo
+        self.listeners: list[Callable[[], None]] = []
 
     # --- ciclo ------------------------------------------------------------------------
 
@@ -131,6 +134,11 @@ class HealthService:
                         {"datasource": ds.name, "outcome": outcome},
                     )
             self.telemetry.set_health(self._state.last_success, self.counts())
+        for listener in self.listeners:
+            try:
+                listener()
+            except Exception:  # um ouvinte com defeito não para a consulta de saúde
+                log.exception("erro em ouvinte da saúde")
 
     async def _loop(self) -> None:
         while True:

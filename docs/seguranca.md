@@ -89,6 +89,25 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   não atrasa execução nem login. Sem redirecionamento HTTP (não levaria o token a outro host).
 - Avisos repetidos (o mesmo login bloqueado, a mesma chave recusada) são agrupados por 15 min.
 
+## Atualização ao vivo (SSE)
+
+O mapa recebe a saúde por `GET /api/stream` (Server-Sent Events) em vez de perguntar a cada
+poucos segundos. Uma conexão aberta por muito tempo pede cuidados próprios:
+
+- A sessão é conferida de novo antes de cada evento e a cada batimento (15 s). Logout,
+  revogação pelo admin, conta desativada ou sessão expirada encerram o stream com
+  `event: expired`, sem esperar a próxima requisição. Cada batimento renova a ociosidade da
+  sessão, como o polling fazia: uma aba aberta continua logada até o limite absoluto.
+- Cada stream vive no máximo 10 minutos e o navegador reconecta sozinho, passando de novo
+  por autenticação, MFA e permissões.
+- O stream só leva a saúde dos grupos que a pessoa pode ver (a mesma regra de `/api/health`)
+  e um aviso "execuções mudaram", sem conteúdo: a lista vem de `/api/runs`, que aplica a regra
+  de visibilidade num lugar só.
+- Limite de 5 streams por usuário e 200 no total (429 acima disso; a interface volta ao
+  polling). O desligamento do servidor espera no máximo 5 s pelos streams abertos.
+- Proxies: o Caddy não comprime `text/event-stream` (configurado nos dois `Caddyfile`), e a
+  resposta leva `X-Accel-Buffering: no` para o nginx não acumular os eventos.
+
 ## CSRF
 
 Além do `SameSite=Strict`, toda requisição que altera estado exige o cabeçalho `X-CSRF-Token`

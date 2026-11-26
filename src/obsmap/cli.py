@@ -296,6 +296,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         proxy_headers=args.behind_proxy,
         forwarded_allow_ips=args.forwarded_allow_ips if args.behind_proxy else None,
         server_header=False,
+        # streams ao vivo (SSE) não terminam sozinhos: sem prazo, Ctrl+C/restart esperaria
+        timeout_graceful_shutdown=5,
         access_log=False,  # o TelemetryMiddleware já gera o log de acesso em JSON
     )
     return 0
