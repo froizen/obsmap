@@ -842,3 +842,23 @@ body.wall-on main { padding: 0; max-width: none; }
 @media (max-width: 640px) {
   .wtile.big { grid-column: span 1; }
 }
+
+/* barras de CPU, memória e disco na parede: legíveis de longe */
+.wt-bars { display: grid; gap: 5px; margin: 4px 0 2px; }
+.wb {
+  --bc: var(--ok);
+  display: grid; grid-template-columns: 3.2em 1fr 3.2em; align-items: center; gap: 8px;
+  font-size: clamp(11px, 0.85vw, 14px); color: var(--w-muted); font-variant-numeric: tabular-nums;
+}
+.wb-warn { --bc: var(--warn); }
+.wb-bad { --bc: var(--bad); }
+.wb-label { letter-spacing: 0.08em; }
+.wb-value { text-align: right; color: var(--w-text); font-weight: 600; }
+.wb-warn .wb-value, .wb-bad .wb-value { color: var(--bc); }
+.wb-track { height: clamp(6px, 0.55vw, 9px); border-radius: 99px; background: #1d2638; overflow: hidden; }
+.wb-fill { display: block; height: 100%; border-radius: inherit; background: var(--bc); transition: width 0.6s ease; }
+
+/* modo compacto: métricas numa linha só */
+.compact-metrics { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cm-warn { color: var(--warn); font-weight: 700; }
+.cm-bad { color: var(--bad); font-weight: 700; }

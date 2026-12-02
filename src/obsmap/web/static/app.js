@@ -757,8 +757,16 @@ function fillCard(card, n) {
   const phase = runPhase(n.name);
   const round = (v) => (v === null || v === undefined ? null : Math.round(v));
   // com histórico, a CPU vira gráfico; sem (ex.: só Zabbix), continua a barra
+  // compacto: uma linha só ("CPU 23% · MEM 41% · DSK 37%"), valor alto em cor
+  const compactLine = metricsOf(h).length
+    ? el(
+        "span",
+        { class: "compact-metrics" },
+        metricsOf(h).map(([label, v]) => el("span", { class: `cm cm-${metricLevel(v)}` }, `${label} ${Math.round(v)}%`)),
+      )
+    : null;
   const meters = state.view.compact
-    ? []
+    ? [compactLine].filter(Boolean)
     : [sparkline(n.name) || miniBar("CPU", round(h.cpu_pct)), miniBar("MEM", round(h.memory_pct)), miniBar("DSK", round(h.disk_pct))].filter(Boolean);
   const hasRunbook = state.me?.role !== "reader" && suggestedRunbooks(n).length > 0;
   const changed = card.classList.contains("changed");
@@ -1914,7 +1922,32 @@ function wallMeta(name, h) {
     return [since ? `há ${fmtDuration(Date.now() - since)}` : "", (h.reasons || [])[0] || ""].filter(Boolean).join(" · ");
   }
   if (h.status === "unknown") return "sem dados da fonte";
-  return h.cpu_pct === null || h.cpu_pct === undefined ? "" : `CPU ${Math.round(h.cpu_pct)}%`;
+  return ""; // ok: as barras de CPU, memória e disco já dizem tudo
+}
+
+// CPU, memória e disco do nó: [rótulo, valor] só do que tem dado.
+function metricsOf(h) {
+  return [
+    ["CPU", h.cpu_pct],
+    ["MEM", h.memory_pct],
+    ["DSK", h.disk_pct],
+  ].filter(([, v]) => v !== null && v !== undefined);
+}
+
+// Mesmos limites das barras dos cartões: 75% atenção, 90% crítico.
+const metricLevel = (v) => (v >= 90 ? "bad" : v >= 75 ? "warn" : "ok");
+
+function wallBar(label, value) {
+  const pct = Math.max(0, Math.min(100, value));
+  const fill = el("span", { class: "wb-fill" });
+  fill.style.width = `${pct}%`; // CSSOM: permitido pela CSP (não é atributo style inline)
+  return el(
+    "span",
+    { class: `wb wb-${metricLevel(pct)}` },
+    el("span", { class: "wb-label" }, label),
+    el("span", { class: "wb-track" }, fill),
+    el("span", { class: "wb-value" }, `${Math.round(pct)}%`),
+  );
 }
 
 function wallTile(n) {
@@ -1922,9 +1955,11 @@ function wallTile(n) {
   if (!t) {
     const st = el("span", { class: "wt-state" });
     const meta = el("span", { class: "wt-meta" });
-    t = el("div", { class: "wtile" }, el("span", { class: "wt-name" }, n.name), st, meta);
+    const bars = el("span", { class: "wt-bars" });
+    t = el("div", { class: "wtile" }, el("span", { class: "wt-name" }, n.name), st, bars, meta);
     t._st = st;
     t._meta = meta;
+    t._bars = bars;
     t._name = n.name;
     t.addEventListener("animationend", (ev) => {
       if (ev.animationName === "flashc") t.classList.remove("changed");
@@ -1935,6 +1970,9 @@ function wallTile(n) {
   const changed = t.classList.contains("changed");
   t.className = `wtile st-${h.status}${PROBLEM.has(h.status) ? " big" : ""}${changed ? " changed" : ""}`;
   t._st.replaceChildren(el("span", { class: "dot" }), HEALTH_LABEL[h.status]);
+  const metrics = metricsOf(h);
+  t._bars.hidden = metrics.length === 0; // fora do ar: sem métrica, fica o motivo
+  t._bars.replaceChildren(...metrics.map(([label, v]) => wallBar(label, v)));
   t._meta.textContent = wallMeta(n.name, h);
   return t;
 }
