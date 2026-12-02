@@ -112,6 +112,23 @@ Crie o primeiro admin pelo terminal (Docker:
 e entre pelo navegador. O MFA é cadastrado no primeiro login. As demais pessoas você convida
 pela aba **Usuários**: cada uma define a própria senha e MFA pelo link de convite.
 
+## TV do NOC (parede)
+
+A **parede** é o mapa em tela cheia para a TV da sala de operação: só leitura, com o que
+está com problema em destaque e um aviso grande se a TV perder a conexão com o painel.
+Qualquer pessoa logada abre pelo botão **Parede** no mapa; para a TV, use uma conta própria:
+
+1. Na aba **Usuários**, crie uma conta com o papel **tela** e marque só os grupos que a TV
+   deve mostrar (ou, no terminal: `obsmap create-user tv-noc --role display --groups '*'`).
+2. Abra o link de convite **no navegador da TV** e defina a senha. A conta tela não usa MFA.
+3. Na TV, entre em `https://obsmap.suaempresa.com.br/#parede` e faça login. Ela vai direto
+   para a parede; use **Tela cheia** (ou F11). Cursor e botões somem sozinhos.
+
+A sessão da tela dura até 30 dias (`OBSMAP_DISPLAY_SESSION_DAYS`) e aguenta até 72 h com a
+TV desligada (`OBSMAP_DISPLAY_IDLE_HOURS`); depois disso, a TV pede login de novo. Para
+desconectar a TV na hora: aba **Usuários**, **Revogar sessões** na conta dela. O que a conta
+tela pode e não pode fazer está em [docs/seguranca.md](seguranca.md#papel-tela-tv-do-noc).
+
 ## Backup
 
 `obsmap backup` copia o banco e a auditoria com o painel no ar, consistentes entre si, e confere

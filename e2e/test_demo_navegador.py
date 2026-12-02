@@ -162,6 +162,55 @@ def test_colmeia(page: Any) -> None:
     expect(node_card(page, "web-01")).to_be_visible()
 
 
+def test_parede_pelo_admin(page: Any) -> None:
+    """Botão Parede: tela cheia da TV, um cartão por nó, e volta ao mapa."""
+    page.locator('[data-tab="map"]').click()
+    page.locator("#btn-wall").click()
+    expect(page.locator("#view-wall")).to_be_visible()
+    expect(page.locator("#wall-counts b").first).to_be_visible()
+    expect(page.locator("#wall-tiles .wtile")).to_have_count(3)  # os 3 nós da demo
+    expect(page.locator("#wall-live-text")).to_contain_text("ao vivo", timeout=30_000)
+    page.mouse.move(5, 5)  # os botões somem sem movimento do mouse
+    page.mouse.move(60, 40)
+    page.locator("#wall-exit").click()
+    expect(page.locator("#view-main")).to_be_visible()
+
+
+def test_conta_tela_so_ve_a_parede(page: Any) -> None:
+    """Papel tela: entra sem MFA direto na parede; o servidor recusa o resto."""
+    import secrets
+    import subprocess
+
+    from conftest import DEMO_DIR
+
+    name = f"tv-{secrets.token_hex(3)}"
+    password = secrets.token_urlsafe(24)
+    subprocess.run(  # noqa: S603
+        ["docker", "compose", "exec", "-T", "painel", "obsmap", "create-user", name,  # noqa: S607
+         "--role", "display", "--groups", "*"],
+        cwd=DEMO_DIR, input=f"{password}\n{password}\n", text=True, check=True,
+        capture_output=True, timeout=60,
+    )  # fmt: skip
+    ctx = page.context.browser.new_context(ignore_https_errors=True, locale="pt-BR")
+    try:
+        tv = ctx.new_page()
+        tv.goto(URL + "/")
+        tv.locator("#form-login input[name=username]").fill(name)
+        tv.locator("#form-login input[name=password]").fill(password)
+        tv.locator("#form-login button[type=submit]").click()
+        expect(tv.locator("#view-wall")).to_be_visible(timeout=15_000)
+        expect(tv.locator("#wall-tiles .wtile")).to_have_count(3)
+        status = tv.evaluate(
+            "Promise.all(['/api/runs', '/api/actions', '/api/audit', '/api/admin/users']"
+            ".map((p) => fetch(p).then((r) => r.status)))"
+        )
+        assert status == [403, 403, 403, 403], status
+        cookie = next(c for c in ctx.cookies() if c["name"] == "__Host-obsmap_session")
+        assert cookie["expires"] > 0  # persistente: a TV sobrevive a reinício do navegador
+    finally:
+        ctx.close()
+
+
 def test_link_direto_abre_o_no(page: Any) -> None:
     """Link das notificações e do Alertmanager: #no= aceita o nome ou o valor de um label."""
     page.goto(URL + "/#no=web-02:9100")  # como viria de {{ .Labels.instance }}

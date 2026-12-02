@@ -24,6 +24,11 @@ const state = {
   history: null, // CPU dos últimos minutos por nó (/api/history), para o gráfico do cartão
   historyStamp: 0,
   view: loadViewPrefs(), // só problemas, compacto, grupos recolhidos (salvo neste navegador)
+  wall: false, // parede do NOC ligada
+  events: [], // últimas mudanças de estado (linha do tempo da parede)
+  since: {}, // nome -> quando o estado atual começou (visto por este navegador)
+  lastHealthAt: 0, // quando chegou a última leitura de saúde (detecta conexão parada)
+  liveState: "", // "", "live", "reconnecting" ou "polling"
 };
 
 // Preferências de visualização: conveniência deste navegador, nunca dado de segurança.
@@ -150,11 +155,13 @@ function fmtAgo(ts) {
 }
 
 function show(view) {
-  for (const id of ["view-login", "view-totp", "view-enroll", "view-invite", "view-needinvite", "view-main"]) {
+  for (const id of ["view-login", "view-totp", "view-enroll", "view-invite", "view-needinvite", "view-main", "view-wall"]) {
     $(`#${id}`).hidden = id !== view;
   }
   $("#nav").hidden = view !== "view-main";
   $("#live").hidden = view !== "view-main";
+  document.body.classList.toggle("wall-on", view === "view-wall");
+  if (view !== "view-wall") stopWall();
 }
 
 // ---------- tema ----------
@@ -227,6 +234,7 @@ async function route() {
     $("#enroll-uri").textContent = setup.uri;
     return show("view-enroll");
   }
+  if (me.role === "display") return loadWallOnly(); // conta da TV: só a parede
   show("view-main");
   await loadMain();
 }
@@ -391,6 +399,7 @@ function findNode(value) {
 
 function applyDeepLink() {
   const hash = location.hash;
+  if (hash === "#parede" && state.inventory) return enterWall(); // favorito da TV
   if (!state.inventory || !(hash.startsWith("#no=") || hash.startsWith("#execucao="))) return;
   const [key, raw] = [hash.slice(1, hash.indexOf("=")), hash.slice(hash.indexOf("=") + 1)];
   let value = "";
@@ -416,6 +425,8 @@ function applyDeepLink() {
 }
 
 window.addEventListener("hashchange", () => {
+  if (state.me?.role === "display") return; // a TV fica na parede
+  if (state.wall && location.hash !== "#parede") return exitWall();
   if (state.me && !$("#view-main").hidden) applyDeepLink();
 });
 
@@ -426,6 +437,7 @@ function nodeHealth(name) {
 async function loadHealth() {
   try {
     state.health = await api("/api/health");
+    state.lastHealthAt = Date.now();
   } catch (e) {
     if (e.status === 401) return handleExpired();
     state.health = null;
@@ -455,8 +467,11 @@ function detectChanges() {
       const before = prev[name];
       if (!before || before === h.status) continue;
       state.changed.add(name);
+      state.since[name] = Date.now();
       const [msg, kind] = changeMessage(name, before, h.status);
-      toast(msg, kind, 7000);
+      state.events.unshift({ text: msg, kind, status: h.status, at: Date.now() });
+      state.events.length = Math.min(state.events.length, 20);
+      if (!state.wall) toast(msg, kind, 7000); // na parede, a linha do tempo faz esse papel
     }
   }
   state.lastStatus = Object.fromEntries(Object.entries(nodes).map(([n, h]) => [n, h.status]));
@@ -672,6 +687,10 @@ function resetMapView() {
   mapView.cards.clear();
   mapView.hexes.clear();
   mapView.hive = null;
+  wallView.tiles.clear();
+  wallView.counts = null;
+  wallView.tickerKey = null; // força o primeiro desenho (inclusive do "nenhuma mudança")
+  $("#wall-tiles").replaceChildren();
   mapView.stats = null;
   mapView.counts = null;
   $("#map").replaceChildren();
@@ -1692,6 +1711,7 @@ let slowRunsTimer = null;
 
 // só a parte de saúde do painel: não apaga o que o operador está digitando
 function afterHealth() {
+  if (state.wall) return renderWall();
   renderMap({ animate: true });
   const node = selectedNode();
   if (node) renderNodeHealth(node);
@@ -1738,6 +1758,8 @@ function startLive() {
       return;
     }
     state.health = data;
+    state.lastHealthAt = Date.now();
+    state.liveState = "live";
     detectChanges();
     renderHealthHeader();
     afterHealth();
@@ -1748,11 +1770,14 @@ function startLive() {
     if (stream !== es) return;
     if (es.readyState !== EventSource.CLOSED) {
       // o navegador reconecta sozinho; enquanto isso, deixa claro que pode estar defasado
+      state.liveState = "reconnecting";
+      if (state.wall) renderWallStatus();
       $("#live").className = "live stale";
       $("#live-text").textContent = "reconectando…";
       return;
     }
     stream = null;
+    state.liveState = "polling";
     startPolling(); // se a sessão caiu, o polling recebe 401 e leva ao login
     streamRetry = setTimeout(startLive, 60000);
   });
@@ -1804,12 +1829,274 @@ function handleExpired() {
   show("view-login");
 }
 
+// ---------- parede do NOC (TV) ----------
+// Tela cheia, só leitura, legível de longe. O que tem problema ocupa o dobro e vai para o
+// começo; com inventário grande, só os problemas viram cartão e o resto vira resumo por
+// grupo. Se a conexão parar, a parede avisa em letras grandes: uma TV nunca pode mostrar
+// "tudo verde" com dado velho.
+const WALL_TILE_LIMIT = 48;
+const wallView = { tiles: new Map(), counts: null, tickerKey: null, allOk: null };
+let wallTimer = null;
+let wakeLock = null;
+let idleTimer = null;
+
+async function loadWallOnly() {
+  // conta tela: só inventário e saúde (o servidor recusa o resto)
+  state.inventory = await api("/api/inventory");
+  state.actions = [];
+  state.runs = [];
+  resetMapView();
+  await loadHealth();
+  startLive();
+  enterWall();
+}
+
+function enterWall() {
+  show("view-wall");
+  state.wall = true;
+  $("#wall-exit").textContent = state.me?.role === "display" ? "Sair" : "Sair da parede";
+  if (location.hash !== "#parede") history.replaceState(null, "", "#parede");
+  renderWall();
+  if (wallTimer) clearInterval(wallTimer);
+  wallTimer = setInterval(() => {
+    renderWallClock();
+    renderWallStatus();
+    renderWallTimes();
+  }, 1000);
+  keepAwake();
+  wakeCursor();
+}
+
+function stopWall() {
+  if (!state.wall) return;
+  state.wall = false;
+  if (wallTimer) clearInterval(wallTimer);
+  wallTimer = null;
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+}
+
+function exitWall() {
+  if (state.me?.role === "display") return $("#btn-logout").click(); // a TV só sai deslogando
+  history.replaceState(null, "", location.pathname + location.search);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  show("view-main");
+  renderStats();
+  renderMap();
+}
+
+function fmtDuration(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h} h ${m % 60} min`;
+  return `${Math.floor(h / 24)} dias`;
+}
+
+// Desde quando o nó está com problema: o alerta mais antigo disparado (vale mesmo para quem
+// abriu a parede depois da queda); sem alerta, quando este navegador viu a mudança.
+function statusSince(name, h) {
+  if (PROBLEM.has(h.status)) {
+    const starts = (h.alerts || [])
+      .filter((a) => a.state === "firing" && a.active_at)
+      .map((a) => Date.parse(a.active_at))
+      .filter(Number.isFinite);
+    if (starts.length) return Math.min(...starts);
+  }
+  return state.since[name] || null;
+}
+
+function wallMeta(name, h) {
+  if (PROBLEM.has(h.status)) {
+    const since = statusSince(name, h);
+    return [since ? `há ${fmtDuration(Date.now() - since)}` : "", (h.reasons || [])[0] || ""].filter(Boolean).join(" · ");
+  }
+  if (h.status === "unknown") return "sem dados da fonte";
+  return h.cpu_pct === null || h.cpu_pct === undefined ? "" : `CPU ${Math.round(h.cpu_pct)}%`;
+}
+
+function wallTile(n) {
+  let t = wallView.tiles.get(n.name);
+  if (!t) {
+    const st = el("span", { class: "wt-state" });
+    const meta = el("span", { class: "wt-meta" });
+    t = el("div", { class: "wtile" }, el("span", { class: "wt-name" }, n.name), st, meta);
+    t._st = st;
+    t._meta = meta;
+    t._name = n.name;
+    t.addEventListener("animationend", (ev) => {
+      if (ev.animationName === "flashc") t.classList.remove("changed");
+    });
+    wallView.tiles.set(n.name, t);
+  }
+  const h = nodeHealth(n.name);
+  const changed = t.classList.contains("changed");
+  t.className = `wtile st-${h.status}${PROBLEM.has(h.status) ? " big" : ""}${changed ? " changed" : ""}`;
+  t._st.replaceChildren(el("span", { class: "dot" }), HEALTH_LABEL[h.status]);
+  t._meta.textContent = wallMeta(n.name, h);
+  return t;
+}
+
+function renderWall() {
+  if (!state.wall) return;
+  const nodes = state.inventory.nodes;
+  const counts = { down: 0, critical: 0, warning: 0, ok: 0, unknown: 0 };
+  for (const n of nodes) counts[nodeHealth(n.name).status] += 1;
+  if (!wallView.counts) {
+    wallView.counts = new Map();
+    for (const key of ["down", "critical", "warning", "ok", "unknown"]) {
+      const value = el("b", {});
+      const box = el("div", { class: `wc st-${key}` }, value, el("span", {}, HEALTH_LABEL[key]));
+      wallView.counts.set(key, { box, value });
+    }
+    $("#wall-counts").replaceChildren(...[...wallView.counts.values()].map((c) => c.box));
+  }
+  for (const [key, c] of wallView.counts) {
+    c.value.textContent = String(counts[key]);
+    c.box.classList.toggle("zero", counts[key] === 0);
+    c.box.classList.toggle("alarm", (key === "down" || key === "critical") && counts[key] > 0);
+  }
+
+  const big = nodes.length > WALL_TILE_LIMIT;
+  const list = nodes
+    .filter((n) => !big || PROBLEM.has(nodeHealth(n.name).status))
+    .sort((a, b) => SEVERITY[nodeHealth(a.name).status] - SEVERITY[nodeHealth(b.name).status] || a.name.localeCompare(b.name));
+  let tiles = list.map(wallTile);
+  if (big && !tiles.length) {
+    wallView.allOk ||= el("div", { class: "wall-allok" }, el("span", { class: "dot st-ok" }), "Tudo em ordem");
+    tiles = [wallView.allOk];
+  }
+  placeChildren($("#wall-tiles"), tiles, true);
+  for (const name of state.changed) {
+    const t = wallView.tiles.get(name);
+    if (t?.isConnected) flashCard(t);
+  }
+  state.changed = new Set();
+
+  const summary = $("#wall-summary");
+  summary.hidden = !big;
+  if (big) {
+    summary.replaceChildren(
+      ...Object.keys(state.inventory.groups)
+        .map((g) => {
+          const members = nodes.filter((n) => n.group === g);
+          if (!members.length) return null;
+          const bad = members.filter((n) => PROBLEM.has(nodeHealth(n.name).status)).length;
+          return el(
+            "span",
+            { class: `wall-group${bad ? " has-problem" : ""}` },
+            el("strong", {}, g),
+            bad ? `${bad} com problema · ${members.length - bad} ok` : `${members.length} ok`,
+          );
+        })
+        .filter(Boolean),
+    );
+  }
+  renderWallTicker();
+  renderWallStatus();
+  renderWallClock();
+}
+
+function renderWallTimes() {
+  for (const t of wallView.tiles.values()) {
+    if (t.isConnected) t._meta.textContent = wallMeta(t._name, nodeHealth(t._name));
+  }
+}
+
+function renderWallTicker() {
+  const key = state.events.map((e) => e.at).join(",");
+  if (key === wallView.tickerKey) return;
+  wallView.tickerKey = key;
+  const items = state.events.slice(0, 5).map((e) =>
+    el(
+      "li",
+      {},
+      el("time", {}, new Date(e.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })),
+      el("span", { class: `dot st-${e.status}` }),
+      el("span", {}, e.text),
+    ),
+  );
+  $("#wall-ticker").replaceChildren(...(items.length ? items : [el("li", { class: "muted-wall" }, "Nenhuma mudança desde que a parede abriu.")]));
+}
+
+function renderWallClock() {
+  $("#wall-clock").textContent = new Date().toLocaleTimeString("pt-BR");
+}
+
+function renderWallStatus() {
+  if (!state.wall) return;
+  const h = state.health;
+  const limitMs = Math.max(30, (h?.interval_s || 10) * 3) * 1000;
+  const age = state.lastHealthAt ? Date.now() - state.lastHealthAt : 0;
+  let msg = "";
+  if (state.lastHealthAt && age > limitMs) {
+    msg = `Sem atualização há ${fmtDuration(age)}: a conexão com o painel caiu. Os dados abaixo podem estar desatualizados.`;
+  } else if (h && !h.datasource) {
+    msg = "Nenhuma fonte de dados configurada no painel.";
+  } else if (h && (h.stale || h.error)) {
+    const since = h.age_s === null || h.age_s === undefined ? "" : ` há ${fmtDuration(h.age_s * 1000)}`;
+    msg = `A fonte de dados (${h.datasource}) não responde${since}: mostrando o último estado conhecido.`;
+  }
+  const banner = $("#wall-stale");
+  banner.hidden = !msg;
+  banner.textContent = msg;
+  $("#view-wall").classList.toggle("is-stale", Boolean(msg));
+  const reconnecting = state.liveState === "reconnecting";
+  $("#wall-live").className = `wall-live${msg ? " bad" : reconnecting ? " warn" : ""}`;
+  $("#wall-live-text").textContent = msg
+    ? "desatualizado"
+    : reconnecting
+      ? "reconectando…"
+      : state.liveState === "polling"
+        ? "ao vivo (consulta periódica)"
+        : state.lastHealthAt
+          ? `ao vivo · ${h?.datasource || ""}`
+          : "conectando…";
+}
+
+// A TV não pode apagar a tela sozinha (quando o navegador permite).
+async function keepAwake() {
+  if (!state.wall || document.hidden || !("wakeLock" in navigator)) return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+  } catch {
+    /* recusado: vale a configuração de energia da própria TV */
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) keepAwake();
+});
+
+// Cursor e botões somem depois de 3 s sem mexer o mouse.
+function wakeCursor() {
+  const wall = $("#view-wall");
+  wall.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => wall.classList.add("idle"), 3000);
+}
+$("#view-wall").addEventListener("mousemove", wakeCursor);
+$("#view-wall").addEventListener("keydown", wakeCursor);
+
+$("#wall-fullscreen").addEventListener("click", () => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+});
+document.addEventListener("fullscreenchange", () => {
+  $("#wall-fullscreen").textContent = document.fullscreenElement ? "Sair da tela cheia" : "Tela cheia";
+});
+$("#wall-exit").addEventListener("click", exitWall);
+$("#btn-wall").addEventListener("click", enterWall);
+
 // ---------- usuários (admin) ----------
 
-const ROLE_LABEL = { reader: "leitor", operator: "operador", admin: "admin" };
+const ROLE_LABEL = { display: "tela", reader: "leitor", operator: "operador", admin: "admin" };
+// leitor e tela não usam MFA nem executam nada (mesma regra do servidor: Role.requires_mfa)
+const NO_MFA_ROLES = new Set(["display", "reader"]);
 
 function mfaStatus(u) {
-  if (u.role === "reader") return ["não exige", "neutral"];
+  if (NO_MFA_ROLES.has(u.role)) return ["não exige", "neutral"];
   if (u.totp_enabled) return ["ativo", "ok"];
   if (u.invite_until) return [`convite até ${fmtTime(u.invite_until)}`, "warn"];
   if (u.self_enroll) return ["cadastra no 1º login", "warn"];
@@ -1857,7 +2144,7 @@ async function loadUsers() {
         el("td", {}, el("span", { class: `role-badge role-${u.role}` }, ROLE_LABEL[u.role] || u.role)),
         el("td", {}, el("span", { class: `verif verif-${kind}` }, mfa)),
         el("td", {}, listText(u.groups)),
-        el("td", {}, u.role === "reader" ? el("span", { class: "muted" }, "-") : listText(u.actions)),
+        el("td", {}, NO_MFA_ROLES.has(u.role) ? el("span", { class: "muted" }, "-") : listText(u.actions)),
         el("td", { class: "actions" }, buttons),
       );
     }),
@@ -1912,7 +2199,7 @@ function openUserDialog(user = null) {
 
 function syncRoleFields() {
   // leitor não executa nada: esconde a lista de runbooks
-  $("#user-actions-wrap").hidden = $("#user-role").value === "reader";
+  $("#user-actions-wrap").hidden = NO_MFA_ROLES.has($("#user-role").value);
 }
 $("#user-role").addEventListener("change", syncRoleFields);
 
@@ -1923,7 +2210,7 @@ $("#form-user").addEventListener("submit", async (ev) => {
   const body = {
     role,
     groups: checked($("#user-groups")),
-    actions: role === "reader" ? [] : checked($("#user-actions")),
+    actions: NO_MFA_ROLES.has(role) ? [] : checked($("#user-actions")),
   };
   try {
     if (user) {
@@ -1948,7 +2235,9 @@ for (const id of ["#user-close", "#user-cancel"]) $(id).addEventListener("click"
 
 function showInvite(user) {
   $("#invite-for").textContent = `Envie este link para ${user.username} (${ROLE_LABEL[user.role]}). ` +
-    "Ao abrir, a pessoa define a própria senha" + (user.role === "reader" ? "." : " e cadastra o MFA.");
+    (user.role === "display"
+      ? "Abra o link no navegador da TV e defina a senha da conta tela (sem MFA)."
+      : "Ao abrir, a pessoa define a própria senha" + (user.role === "reader" ? "." : " e cadastra o MFA."));
   $("#invite-link").value = user.invite.url;
   $("#invite-expires").textContent = `Vale até ${fmtTime(user.invite.expires_at)}, uma vez só.`;
   $("#dlg-invite").showModal();

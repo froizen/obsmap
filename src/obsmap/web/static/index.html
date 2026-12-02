@@ -110,6 +110,29 @@
       </div>
     </section>
 
+    <!-- Parede do NOC: tela cheia para TV, só leitura. A conta "tela" só vê esta visão. -->
+    <section id="view-wall" class="wall" hidden>
+      <div class="wall-top">
+        <div class="wall-title">
+          <span class="brand-mark" data-brand></span>
+          <div>
+            <strong>obsmap</strong>
+            <span id="wall-live" class="wall-live"><span class="live-dot"></span><span id="wall-live-text">conectando…</span></span>
+          </div>
+        </div>
+        <div id="wall-counts" class="wall-counts" aria-label="Resumo de saúde"></div>
+        <div class="wall-right">
+          <span id="wall-clock" class="wall-clock" aria-hidden="true"></span>
+          <button id="wall-fullscreen" type="button" class="wall-btn">Tela cheia</button>
+          <button id="wall-exit" type="button" class="wall-btn">Sair da parede</button>
+        </div>
+      </div>
+      <div id="wall-stale" class="wall-stale" role="alert" hidden></div>
+      <div id="wall-tiles" class="wall-tiles"></div>
+      <div id="wall-summary" class="wall-summary" hidden></div>
+      <ol id="wall-ticker" class="wall-ticker" aria-label="Últimos eventos"></ol>
+    </section>
+
     <section id="view-main" hidden>
       <!-- Aba: mapa -->
       <section id="tab-map" class="tab">
@@ -130,6 +153,7 @@
                 <button id="btn-mode-hive" type="button" class="seg" aria-pressed="false" title="Um hexágono por máquina: muitas numa tela só">Colmeia</button>
               </div>
               <div class="view-toggles" role="group" aria-label="Como mostrar o mapa">
+                <button id="btn-wall" type="button" class="toggle" title="Tela cheia para a TV da sala de operação (só leitura)">Parede</button>
                 <button id="btn-problems" type="button" class="toggle" aria-pressed="false" title="Mostrar só nós em atenção, críticos, fora do ar ou com runbook rodando">Só problemas</button>
                 <button id="btn-compact" type="button" class="toggle" aria-pressed="false" title="Cartões menores, sem gráfico (bom para muitas máquinas)">Compacto</button>
               </div>
@@ -277,9 +301,10 @@
       <label id="user-name-wrap">Nome de usuário <input id="user-name" name="username" maxlength="32" autocomplete="off"></label>
       <label>Papel
         <select id="user-role" name="role">
-          <option value="reader">leitor: só vê o mapa</option>
+          <option value="reader">leitor: vê o mapa e as execuções</option>
           <option value="operator">operador: executa runbooks (exige MFA)</option>
           <option value="admin">admin: aprova, audita e gerencia (exige MFA)</option>
+          <option value="display">tela: TV do NOC, só a parede do mapa (sessão longa, sem MFA)</option>
         </select>
       </label>
       <fieldset class="checks">

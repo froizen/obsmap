@@ -193,6 +193,7 @@ o arquivo. Exemplo comentado: `examples/obsmap.env.local`.
 | `OBSMAP_MAX_TARGETS`, `OBSMAP_GLOBAL_CONCURRENCY`, `OBSMAP_USER_CONCURRENCY` | 10, 8, 2 | limites de execução |
 | `OBSMAP_MAX_OUTPUT_BYTES`, `OBSMAP_DEFAULT_TIMEOUT`, `OBSMAP_MAX_TIMEOUT` | 65536, 60, 600 | limites de execução |
 | `OBSMAP_SESSION_IDLE_MINUTES`, `OBSMAP_SESSION_ABSOLUTE_HOURS` | 30, 12 | sessões |
+| `OBSMAP_DISPLAY_IDLE_HOURS`, `OBSMAP_DISPLAY_SESSION_DAYS` | 72, 30 | sessão da conta tela (TV do NOC) |
 
 ## Desenvolvimento
 

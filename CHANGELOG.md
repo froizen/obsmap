@@ -25,6 +25,21 @@ entre versões menores, e ficam marcadas aqui.
   em posição fixa. A cor ocupa o hexágono inteiro; fora do ar pulsa, runbook em andamento
   aparece listrado. Passar o mouse mostra os detalhes; clicar abre o nó. Filtros apagam os
   hexágonos que não batem, sem tirá-los do lugar.
+- Parede do NOC (botão **Parede**, ou `#parede` no endereço): tela cheia para TV, só
+  leitura. Os problemas ocupam o dobro e vão para o começo, com "há quanto tempo" e o motivo;
+  embaixo, a linha do tempo das mudanças. Com mais de 48 nós, só os problemas viram cartão e
+  o resto vira resumo por grupo. Se a conexão parar, um aviso grande cobre a tela e os
+  cartões ficam cinza: a TV nunca mostra "tudo verde" com dado velho. Mantém a tela acesa
+  e esconde o cursor.
+
+### Segurança
+- Papel **tela** para a TV do NOC: só vê o mapa dos grupos liberados (execuções, ações,
+  auditoria e usuários são recusados pelo servidor), não usa MFA e tem sessão própria e mais
+  longa (`OBSMAP_DISPLAY_IDLE_HOURS`, padrão 72 h; `OBSMAP_DISPLAY_SESSION_DAYS`, padrão 30
+  dias), revogável pelo admin. Sessão longa e papel precisam combinar. Detalhes em
+  [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#papel-tela-tv-do-noc).
+- O banco é migrado sozinho ao subir (a tabela de usuários é recriada para aceitar o papel
+  novo, preservando os dados). Faça um backup antes de atualizar, como sempre.
 
 ### Corrigido
 - Em telas estreitas, conteúdo largo podia alargar a coluna do mapa em vez de se ajustar.

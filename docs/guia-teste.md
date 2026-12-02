@@ -45,6 +45,8 @@ Comece **só observando**, sem dar ao painel acesso de execução aos servidores
 - [ ] Criar um segundo usuário pelo convite e pedir um runbook de risco alto: a aprovação em
       duas pessoas faz sentido no seu dia a dia?
 - [ ] A aba Auditoria: ela responderia "quem fez o quê, quando" numa investigação?
+- [ ] As visões do mapa: **Cards**, **Colmeia** e **Parede** (a da TV). Qual você usaria no
+      dia a dia? E numa TV da sala de operação?
 - [ ] Opcional: notificação no Telegram (tutorial, parte C, seção Notificações).
 
 ## O que responder

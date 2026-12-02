@@ -756,3 +756,89 @@ pre.stderr { box-shadow: inset 3px 0 0 var(--bad); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .whoami { padding-left: 6px; }
 }
+
+/* ---------- parede do NOC (TV) ----------
+   Sempre escura (independe do tema): numa TV, contraste alto e cor só onde há problema. */
+body.wall-on .topbar { display: none; }
+body.wall-on main { padding: 0; max-width: none; }
+.wall {
+  --w-bg: #05080d; --w-tile: #0e1420; --w-line: #1b2435; --w-text: #eef2f8; --w-muted: #8391ab;
+  --ok: #22c55e; --warn: #f59e0b; --bad: #f87171; --unknown: #64748b; --accent: #818cf8;
+  color-scheme: dark;
+  min-height: 100vh; background: var(--w-bg); color: var(--w-text);
+  padding: 22px max(16px, 2.2vw) 18px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.wall.idle { cursor: none; }
+.wall-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px; }
+.wall-title { display: flex; align-items: center; gap: 12px; }
+.wall-title strong { display: block; font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; }
+.wall-live { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--w-muted); }
+.wall-live .live-dot { background: var(--ok); }
+.wall-live.warn .live-dot { background: var(--warn); }
+.wall-live.bad .live-dot { background: var(--bad); }
+.wall-live.bad { color: var(--bad); font-weight: 600; }
+.wall-counts { display: flex; flex-wrap: wrap; gap: 8px 34px; }
+.wc { display: grid; gap: 4px; line-height: 1; }
+.wc b { font-size: clamp(34px, 4.2vw, 64px); font-weight: 800; color: var(--c); font-variant-numeric: tabular-nums; }
+.wc span { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--w-muted); }
+.wc.zero b { color: #263043; }
+.wall-right { display: flex; align-items: center; gap: 12px; }
+.wall-clock { font-size: clamp(22px, 2.4vw, 36px); font-weight: 300; color: var(--w-muted); font-variant-numeric: tabular-nums; }
+.wall-btn {
+  font: inherit; font-size: 13px; cursor: pointer; padding: 7px 12px; border-radius: 9px;
+  color: var(--w-muted); background: transparent; border: 1px solid var(--w-line); transition: opacity 0.4s;
+}
+.wall-btn:hover { color: var(--w-text); border-color: var(--w-muted); }
+.wall.idle .wall-btn { opacity: 0; pointer-events: none; }
+.wall-stale {
+  padding: 14px 18px; border-radius: 12px; font-size: clamp(16px, 1.6vw, 24px); font-weight: 700;
+  color: #1c1205; background: var(--warn);
+}
+.wall.is-stale .wall-tiles, .wall.is-stale .wall-counts { filter: grayscale(1); opacity: 0.55; }
+.wall-tiles {
+  display: grid; gap: 12px; grid-auto-flow: dense; align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 13vw, 240px), 1fr));
+}
+.wtile {
+  --c: var(--unknown);
+  position: relative; display: grid; gap: 4px; align-content: space-between; min-height: clamp(96px, 11vh, 150px);
+  padding: 14px 16px; border-radius: 14px; background: var(--w-tile); border: 1px solid var(--w-line);
+  transition: background-color 0.5s, border-color 0.5s;
+}
+.wtile.st-ok { --c: var(--ok); }
+.wtile.st-warning { --c: var(--warn); background: #2a1e09; border-color: color-mix(in srgb, var(--warn) 60%, var(--w-line)); }
+.wtile.st-critical, .wtile.st-down { --c: var(--bad); background: #3a1115; border-color: var(--bad); }
+.wtile.big { grid-column: span 2; }
+.wt-name { font-size: clamp(18px, 1.7vw, 30px); font-weight: 700; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-state { display: flex; align-items: center; gap: 8px; font-size: clamp(12px, 1vw, 16px); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--c); }
+.wtile.big .wt-state { font-size: clamp(16px, 1.5vw, 24px); }
+.wtile.st-down .wt-state, .wtile.st-critical .wt-state { color: #ffd6d6; }
+.wt-meta { font-size: clamp(12px, 0.95vw, 15px); color: var(--w-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wtile.st-down .wt-meta, .wtile.st-critical .wt-meta { color: #f3b4b4; }
+.wall-allok { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 48px; font-size: clamp(24px, 3vw, 44px); font-weight: 700; color: var(--ok); }
+.wall-allok .dot { width: 18px; height: 18px; }
+.wall-summary { display: flex; flex-wrap: wrap; gap: 10px; }
+.wall-group { padding: 8px 14px; border-radius: 10px; background: var(--w-tile); border: 1px solid var(--w-line); font-size: 15px; color: var(--w-muted); }
+.wall-group strong { color: var(--w-text); text-transform: uppercase; letter-spacing: 0.08em; margin-right: 8px; }
+.wall-group.has-problem { border-color: var(--bad); color: #f3b4b4; }
+.wall-ticker { list-style: none; margin: auto 0 0; padding: 12px 0 0; border-top: 1px solid var(--w-line); display: grid; gap: 5px; font-size: clamp(13px, 1vw, 16px); }
+.wall-ticker li { display: flex; align-items: center; gap: 12px; color: var(--w-muted); }
+.wall-ticker li:first-child { color: var(--w-text); }
+.wall-ticker time { font-family: var(--mono); font-size: 0.9em; }
+.muted-wall { color: var(--w-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .wtile.st-down { animation: wallpulse 1.6s ease-out infinite; }
+  .wtile.st-critical { animation: wallpulse 2.6s ease-out infinite; }
+  .wtile.changed { animation: flashc 1.2s ease-out 2; }
+  .wc.alarm b { animation: textpulse 1.2s ease-in-out infinite; }
+  .wall-ticker li:first-child { animation: slidein 0.4s ease-out; }
+}
+@keyframes wallpulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 60%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 16px color-mix(in srgb, var(--bad) 0%, transparent); }
+}
+@keyframes textpulse { 50% { opacity: 0.45; } }
+@media (max-width: 640px) {
+  .wtile.big { grid-column: span 1; }
+}
