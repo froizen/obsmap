@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from obsmap.config import Settings
 from obsmap.executor.base import TargetResult
-from obsmap.inventory import Node
+from obsmap.inventory import Link, Node
 from obsmap.security.sessions import COOKIE_NAME
 from obsmap.security.users import Role
 from obsmap.web.app import build_state, create_app
@@ -111,6 +111,18 @@ def test_login_leitor_e_flags_do_cookie(client: TestClient, state: AppState) -> 
     assert all("address" not in n for n in inv["nodes"])
     assert all("credential" not in n for n in inv["nodes"])
     assert all(n["credential_ok"] is True for n in inv["nodes"])  # linux-padrao configurada
+    assert all(n["links"] == [] for n in inv["nodes"])  # o exemplo não tem atalhos ativos
+
+
+def test_inventario_traz_atalhos_prontos(client: TestClient, state: AppState) -> None:
+    link = Link(name="Grafana", url="https://g.exemplo/d/x?var-instance={labels.instance}")
+    state.inventory = state.inventory.model_copy(update={"links": [link]})
+    state.users.create("leitor", SENHA, Role.READER, groups=["web"])
+    client.post("/api/auth/login", json={"username": "leitor", "password": SENHA})
+    nodes = {n["name"]: n for n in client.get("/api/inventory").json()["nodes"]}
+    assert nodes["web-01"]["links"] == [
+        {"name": "Grafana", "url": "https://g.exemplo/d/x?var-instance=web-01%3A9100"}
+    ]
 
 
 def test_login_falho_generico_e_rate_limit(client: TestClient, state: AppState) -> None:

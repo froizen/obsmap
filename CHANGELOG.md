@@ -4,6 +4,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
+## [Não lançado]
+
+### Mapa
+- Atalhos no painel do nó (`links:` no inventário): Grafana, Zabbix, wiki ou o que for, com
+  a URL montada por nó no servidor (`{name}`, `{group}`, `{labels.<chave>}`), só http(s).
+  A demo traz um atalho para o gráfico do nó no Prometheus.
+
 ## [0.2.0] - 2026-12-02
 
 O mapa ficou vivo: mudanças chegam na hora, o que tem problema chama atenção sozinho, e

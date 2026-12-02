@@ -37,3 +37,12 @@ nodes:
     distro: alpine
     description: Alpine com node_exporter e SSH
     labels: { instance: "db-01:9100", zabbix_host: db-01 }
+
+# Atalhos no painel do nó. O painel monta a URL por nó ({name}, {group}, {labels.<chave>},
+# com o valor codificado); nó sem o label usado fica sem o atalho.
+links:
+  - name: Prometheus
+    url: "http://localhost:9090/graph?g0.expr=up%7Binstance%3D%22{labels.instance}%22%7D&g0.tab=0"
+  # Com a demo do Zabbix rodando:
+  # - name: Zabbix
+  #   url: "https://localhost:8444/zabbix.php?action=search&search={labels.zabbix_host}"

@@ -172,3 +172,66 @@ def test_credenciais_exemplo_e_repr_sem_segredo(tmp_path: Path) -> None:
     w2 = win.model_copy(update={"password_file": pw})
     assert w2.read_password() == "s3gr3d0"
     assert "s3gr3d0" not in repr(w2)
+
+
+# --- atalhos (links) ---------------------------------------------------------------------
+
+
+def _with_links(links: list[dict[str, object]], labels: dict[str, str] | None = None) -> Inventory:
+    node = {**NODE, "labels": labels or {}}
+    return Inventory.model_validate({"groups": {"g": {}, "h": {}}, "nodes": [node], "links": links})
+
+
+def test_link_montado_por_no_com_valor_codificado() -> None:
+    inv = _with_links(
+        [
+            {"name": "Grafana", "url": "https://g.exemplo/d/x?var-instance={labels.instance}"},
+            {"name": "Wiki", "url": "https://w.exemplo/{group}/{name}"},
+        ],
+        {"instance": "a:9100&x=<y>"},
+    )
+    node = inv.get("a")
+    assert node is not None
+    assert inv.links_for(node) == [
+        {"name": "Grafana", "url": "https://g.exemplo/d/x?var-instance=a%3A9100%26x%3D%3Cy%3E"},
+        {"name": "Wiki", "url": "https://w.exemplo/g/a"},
+    ]
+
+
+def test_link_sem_label_ou_fora_do_grupo_some() -> None:
+    inv = _with_links(
+        [
+            {"name": "Zabbix", "url": "https://z.exemplo/?h={labels.zabbix_host}"},
+            {"name": "So h", "url": "https://h.exemplo/{name}", "groups": ["h"]},
+        ]
+    )
+    node = inv.get("a")
+    assert node is not None and inv.links_for(node) == []
+
+
+@pytest.mark.parametrize(
+    ("url", "erro"),
+    [
+        ("javascript:alert(1)", "https://"),
+        ("data:text/html,x", "https://"),
+        ("//sem-esquema/{name}", "https://"),
+        ("https://x/{address}", "placeholder inválido"),
+        ("https://x/{credential}", "placeholder inválido"),
+        ("https://x/{name", "sem par"),
+    ],
+)
+def test_link_invalido_recusado(url: str, erro: str) -> None:
+    with pytest.raises(ValidationError, match=erro):
+        _with_links([{"name": "X", "url": url}])
+
+
+def test_link_com_grupo_inexistente() -> None:
+    with pytest.raises(ValidationError, match="grupo 'zz'"):
+        _with_links([{"name": "X", "url": "https://x/{name}", "groups": ["zz"]}])
+
+
+def test_inventario_da_demo_tem_link_valido() -> None:
+    inv = load_inventory(EXAMPLES.parent / "deploy/demo/inventory.yaml")
+    node = inv.get("web-01")
+    assert node is not None
+    assert inv.links_for(node)[0]["url"].endswith("%22web-01%3A9100%22%7D&g0.tab=0")

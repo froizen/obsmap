@@ -1353,6 +1353,24 @@ function renderNodeRuns(node) {
   );
 }
 
+// Atalhos para outras ferramentas (Grafana, Zabbix...). A URL vem pronta do servidor, a
+// partir do inventário; aqui só conferimos o esquema antes de virar link.
+function renderNodeLinks(node) {
+  const box = $("#panel-links");
+  const links = (node.links || []).filter((l) => /^https?:\/\//i.test(l.url));
+  box.hidden = links.length === 0;
+  box.replaceChildren(
+    ...links.map((l) =>
+      el(
+        "a",
+        { class: "btn node-link", href: l.url, target: "_blank", rel: "noopener noreferrer" },
+        icon("external"),
+        l.name,
+      ),
+    ),
+  );
+}
+
 function renderPanel() {
   const node = selectedNode();
   const form = $("#form-run");
@@ -1373,6 +1391,7 @@ function renderPanel() {
   );
   renderNodeHealth(node);
   renderNodeRuns(node);
+  renderNodeLinks(node);
   const rows = [
     ["Descrição", node.description || "-"],
     ["Tipo", KINDS[node.kind] || node.kind],

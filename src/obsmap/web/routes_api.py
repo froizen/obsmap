@@ -39,7 +39,11 @@ def inventory(state: StateDep, auth: Viewer) -> dict[str, Any]:
     # `credential_ok` só diz se existe credencial no servidor (nunca qual nem onde): serve
     # para a interface avisar antes que a execução falhe.
     nodes = [
-        {**n.public_view(), "credential_ok": state.credentials.get(n.credential) is not None}
+        {
+            **n.public_view(),
+            "links": state.inventory.links_for(n),
+            "credential_ok": state.credentials.get(n.credential) is not None,
+        }
         for n in state.inventory.nodes
         if n.group in groups
     ]

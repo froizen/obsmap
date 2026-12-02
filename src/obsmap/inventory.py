@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import quote, urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -21,6 +23,56 @@ class _Strict(BaseModel):
 
 class Group(_Strict):
     description: str = ""
+
+
+# Placeholders aceitos num link: {name}, {group} e {labels.<chave>}. O valor entra codificado.
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+_FIELD = re.compile(r"^(name|group|labels\.[A-Za-z0-9_.-]{1,64})$")
+
+
+class Link(_Strict):
+    """Atalho para outra ferramenta (Grafana, Zabbix, wiki...), montado por nó no servidor."""
+
+    name: Annotated[str, StringConstraints(min_length=1, max_length=32)]
+    url: Annotated[str, StringConstraints(min_length=1, max_length=2048)]
+    groups: list[Name] | None = None  # só nestes grupos; ausente = todos
+
+    @model_validator(mode="after")
+    def _check(self) -> Link:
+        bad = [f for f in _PLACEHOLDER.findall(self.url) if not _FIELD.match(f)]
+        if bad:
+            raise ValueError(
+                f"link {self.name}: placeholder inválido {{{bad[0]}}} "
+                "(use {name}, {group} ou {labels.<chave>})"
+            )
+        rest = _PLACEHOLDER.sub("x", self.url)
+        if "{" in rest or "}" in rest:
+            raise ValueError(f"link {self.name}: chave sem par na URL")
+        parts = urlsplit(rest)
+        if parts.scheme not in ("https", "http") or not parts.netloc:
+            raise ValueError(f"link {self.name}: a URL precisa começar com https:// (ou http://)")
+        return self
+
+    def render(self, node: Node) -> str | None:
+        """URL para este nó, ou None se faltar um label que o link usa."""
+        if self.groups is not None and node.group not in self.groups:
+            return None
+        missing = False
+
+        def value(m: re.Match[str]) -> str:
+            nonlocal missing
+            field = m.group(1)
+            if field.startswith("labels."):
+                raw = node.labels.get(field.removeprefix("labels."))
+                if raw is None:
+                    missing = True
+                    return ""
+            else:
+                raw = getattr(node, field)
+            return quote(raw, safe="")
+
+        url = _PLACEHOLDER.sub(value, self.url)
+        return None if missing else url
 
 
 class Node(_Strict):
@@ -57,6 +109,7 @@ class Node(_Strict):
 class Inventory(_Strict):
     groups: dict[Name, Group]
     nodes: list[Node]
+    links: list[Link] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check(self) -> Inventory:
@@ -67,7 +120,18 @@ class Inventory(_Strict):
             seen.add(node.name)
             if node.group not in self.groups:
                 raise ValueError(f"nó {node.name}: grupo '{node.group}' não existe")
+        for link in self.links:
+            unknown = [g for g in link.groups or [] if g not in self.groups]
+            if unknown:
+                raise ValueError(f"link {link.name}: grupo '{unknown[0]}' não existe")
         return self
+
+    def links_for(self, node: Node) -> list[dict[str, str]]:
+        return [
+            {"name": link.name, "url": url}
+            for link in self.links
+            if (url := link.render(node)) is not None
+        ]
 
     def get(self, name: str) -> Node | None:
         """Busca por nome exato. Qualquer outra coisa (IP, host) não resolve."""

@@ -662,6 +662,8 @@ fieldset.checks legend { font-size: 13px; font-weight: 500; color: var(--muted);
 #dlg-confirm { width: min(520px, 94vw); }
 #dlg-confirm .details { margin: 10px 0 14px; }
 
+.node-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.node-link { text-decoration: none; font-size: 13px; padding: 6px 10px; }
 .details { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13.5px; }
 .details dt { color: var(--muted); }
 .details dd { margin: 0; word-break: break-word; }

@@ -415,6 +415,19 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
    - **Opcionais, só para o visual:** `kind` (`server`, `vm`, `database`, `web`, `container`,
      `network`, `storage`) escolhe o ícone, e `distro` (`ubuntu`, `debian`, `rocky`,
      `windows-server`...) mostra o nome e a cor da distro.
+   - **Atalhos** (`links:`, opcional): botões no painel do nó para o Grafana, o Zabbix ou a
+     wiki. A URL é montada no servidor para cada nó com `{name}`, `{group}` e
+     `{labels.<chave>}` (valor codificado), e só aceita `https://` ou `http://`:
+
+     ```yaml
+     links:
+       - name: Grafana
+         url: "https://grafana.interno/d/rYdddlPWk/node-exporter-full?var-instance={labels.instance}"
+       - name: Zabbix
+         url: "https://zabbix.interno/zabbix.php?action=search&search={labels.zabbix_host}"
+     ```
+
+     `groups: [db]` limita um atalho a alguns grupos; um nó sem o label usado fica sem ele.
 2. **Fontes de dados**: Prometheus, Zabbix ou os dois (mesclados por nó, como em A8).
    - **Prometheus:** `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
      use `OBSMAP_PROMETHEUS_TOKEN_FILE` (só enviado por https). Para uma CA interna,

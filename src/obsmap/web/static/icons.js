@@ -69,6 +69,7 @@ const LINE = {
   key: [["circle", { cx: 8, cy: 15, r: 4.5 }], ["path", { d: "M11.2 11.8L20 3M16.5 6.5l2.5 2.5M14 9l2 2" }]],
   plus: [["path", { d: "M12 5v14M5 12h14" }]],
   chevron: [["path", { d: "M6 9l6 6 6-6" }]],
+  external: [["path", { d: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" }]],
   copy: [["rect", { x: 8, y: 8, width: 12, height: 12, rx: 2 }], ["path", { d: "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" }]],
   lock: [["rect", { x: 4, y: 11, width: 16, height: 10, rx: 2 }], ["path", { d: "M8 11V7a4 4 0 0 1 8 0v4" }]],
 };

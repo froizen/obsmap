@@ -76,3 +76,17 @@ nodes:
     credential: windows-padrao
     description: IIS de exemplo
     labels: { instance: "win-01:9182" }
+
+# Atalhos opcionais no painel do nó (Grafana, Zabbix, wiki, runbook em texto...). A URL é
+# montada no servidor para cada nó: {name}, {group} e {labels.<chave>}, com o valor
+# codificado. Só https:// ou http://. `groups` limita o atalho a alguns grupos; um nó sem o
+# label que o link usa fica sem o atalho.
+#
+# links:
+#   - name: Grafana
+#     url: "https://grafana.exemplo.com/d/rYdddlPWk/node-exporter-full?var-instance={labels.instance}"
+#   - name: Zabbix
+#     url: "https://zabbix.exemplo.com/zabbix.php?action=search&search={name}"
+#   - name: Procedimento
+#     url: "https://wiki.exemplo.com/infra/{group}/{name}"
+#     groups: [db]
