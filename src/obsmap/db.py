@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
     id              INTEGER PRIMARY KEY,
     username        TEXT NOT NULL UNIQUE,
     password_hash   TEXT NOT NULL,
-    role            TEXT NOT NULL CHECK (role IN ('reader', 'operator', 'admin')),
+    role            TEXT NOT NULL CHECK (role IN ('display', 'reader', 'operator', 'admin')),
     totp_secret     TEXT,
     totp_enabled    INTEGER NOT NULL DEFAULT 0,
     totp_last_step  INTEGER NOT NULL DEFAULT 0,
@@ -55,7 +55,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at   REAL NOT NULL,
     last_seen    REAL NOT NULL,
     ip           TEXT,
-    user_agent   TEXT
+    user_agent   TEXT,
+    -- 'display' = sessão da TV (papel tela), com validade própria e mais longa
+    kind         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 
@@ -124,6 +126,43 @@ class Database:
             self._conn.execute(
                 "ALTER TABLE users ADD COLUMN self_enroll INTEGER NOT NULL DEFAULT 1"
             )
+        session_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(sessions)")}
+        if "kind" not in session_cols:  # papel tela: sessão da TV
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
+        users_sql = self._conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
+        ).fetchone()[0]
+        if "'display'" not in users_sql:
+            self._rebuild_users_for_display()
+
+    def _rebuild_users_for_display(self) -> None:
+        """O CHECK de `role` não aceita 'display' em bancos antigos, e o SQLite não altera
+        CHECK: recria a tabela (procedimento recomendado pelo SQLite), na mesma transação."""
+        new_sql = SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS users") :]
+        new_sql = new_sql[: new_sql.index(");") + 2].replace(
+            "CREATE TABLE IF NOT EXISTS users", "CREATE TABLE users_new"
+        )
+        cols = (
+            "id, username, password_hash, role, totp_secret, totp_enabled, totp_last_step, "
+            "disabled, created_at, self_enroll"
+        )
+        self._conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute(new_sql)
+                self._conn.execute(f"INSERT INTO users_new ({cols}) SELECT {cols} FROM users")  # noqa: S608
+                self._conn.execute("DROP TABLE users")
+                self._conn.execute("ALTER TABLE users_new RENAME TO users")
+                broken = self._conn.execute("PRAGMA foreign_key_check").fetchall()
+                if broken:
+                    raise sqlite3.IntegrityError(f"migração de users quebrou chaves: {broken}")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._conn.execute("COMMIT")
+        finally:
+            self._conn.execute("PRAGMA foreign_keys = ON")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

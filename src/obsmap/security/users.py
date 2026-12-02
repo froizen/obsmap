@@ -17,17 +17,21 @@ WILDCARD = "*"
 
 
 class Role(StrEnum):
+    # "tela": conta da TV do NOC. Só vê o mapa (saúde dos grupos permitidos); não vê
+    # execuções, auditoria nem usuários. É o nível mais baixo: toda rota que exige leitor
+    # (ou mais) já a recusa, e só as rotas do mapa a aceitam explicitamente.
+    DISPLAY = "display"
     READER = "reader"
     OPERATOR = "operator"
     ADMIN = "admin"
 
     @property
     def level(self) -> int:
-        return {"reader": 0, "operator": 1, "admin": 2}[self.value]
+        return {"display": 0, "reader": 1, "operator": 2, "admin": 3}[self.value]
 
     @property
     def requires_mfa(self) -> bool:
-        return self is not Role.READER
+        return self in (Role.OPERATOR, Role.ADMIN)
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,9 @@ class UserStore:
 
     def set_grants(self, user_id: int, groups: list[str], actions: list[str]) -> None:
         with self.db.tx() as c:
+            row = c.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is not None and row["role"] == Role.DISPLAY.value:
+                actions = []  # a tela não executa nada, venha de onde vier o pedido
             c.execute("DELETE FROM grants WHERE user_id = ?", (user_id,))
             c.executemany(
                 "INSERT INTO grants (user_id, kind, value) VALUES (?,?,?)",
@@ -154,7 +161,10 @@ class UserStore:
         self.set_password(user_id, secrets.token_urlsafe(48))
 
     def set_role(self, user_id: int, role: Role) -> None:
-        self.db.execute("UPDATE users SET role = ? WHERE id = ?", (role.value, user_id))
+        with self.db.tx() as c:
+            c.execute("UPDATE users SET role = ? WHERE id = ?", (role.value, user_id))
+            if role is Role.DISPLAY:
+                c.execute("DELETE FROM grants WHERE user_id = ? AND kind = 'action'", (user_id,))
 
     def set_self_enroll(self, user_id: int, allowed: bool) -> None:
         self.db.execute("UPDATE users SET self_enroll = ? WHERE id = ?", (int(allowed), user_id))

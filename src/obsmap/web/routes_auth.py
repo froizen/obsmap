@@ -8,8 +8,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from obsmap.security import totp
-from obsmap.security.sessions import COOKIE_NAME, Session
-from obsmap.security.users import User
+from obsmap.security.sessions import COOKIE_NAME, DISPLAY, Session
+from obsmap.security.users import Role, User
 from obsmap.web.deps import AnySession, StateDep, client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -28,9 +28,19 @@ class CodeBody(BaseModel):
     code: Annotated[str, StringConstraints(min_length=6, max_length=10)]
 
 
-def _set_cookie(response: Response, token: str) -> None:
+def _set_cookie(response: Response, token: str, max_age: int | None = None) -> None:
     # Sem Max-Age: cookie de sessão do navegador. A validade real é controlada no servidor.
-    response.set_cookie(COOKIE_NAME, token, httponly=True, secure=True, samesite="strict", path="/")
+    # A tela (TV) recebe Max-Age para sobreviver a reinício do navegador da TV; mesmo assim
+    # o servidor é quem decide (ociosidade, idade máxima, revogação).
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=max_age,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        path="/",
+    )
 
 
 def _session_view(user: User, session: Session) -> dict[str, Any]:
@@ -69,14 +79,20 @@ def login(body: LoginBody, request: Request, response: Response, state: StateDep
     if old:
         state.sessions.revoke(old)
     mfa_ok = not user.role.requires_mfa
+    display = user.role is Role.DISPLAY
     token, session = state.sessions.create(
-        user.id, ip, request.headers.get("user-agent", ""), mfa_ok=mfa_ok
+        user.id,
+        ip,
+        request.headers.get("user-agent", ""),
+        mfa_ok=mfa_ok,
+        kind=DISPLAY if display else "",
     )
-    _set_cookie(response, token)
+    _set_cookie(response, token, state.sessions.limits(DISPLAY)[1] if display else None)
     if mfa_ok:
         state.telemetry.logins.add(1, {"result": "success"})
         state.limiter.clear_user(username)
-        state.audit.append("auth.login", username, {"ip": ip, "mfa": False})
+        extra = {"display": True} if display else {}
+        state.audit.append("auth.login", username, {"ip": ip, "mfa": False, **extra})
     else:
         state.audit.append("auth.password_ok", username, {"ip": ip})
     return _session_view(user, session)

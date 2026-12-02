@@ -111,7 +111,11 @@ def build_state(
         db=db,
         users=users,
         sessions=SessionStore(
-            db, settings.session_idle_minutes * 60, settings.session_absolute_hours * 3600
+            db,
+            settings.session_idle_minutes * 60,
+            settings.session_absolute_hours * 3600,
+            display_idle_s=settings.display_idle_hours * 3600,
+            display_absolute_s=settings.display_session_days * 86400,
         ),
         limiter=LoginLimiter(
             db,

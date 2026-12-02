@@ -168,6 +168,10 @@ class Settings:
     public_url: str = "http://localhost:8000"
     session_idle_minutes: int = 30
     session_absolute_hours: int = 12
+    # papel tela (TV do NOC): sessão longa, só leitura do mapa. A ociosidade cobre a TV
+    # desligada no fim de semana; a idade máxima obriga um login novo de tempos em tempos.
+    display_session_days: int = 30
+    display_idle_hours: int = 72
     login_window_minutes: int = 15
     login_max_failures_per_user: int = 5
     login_max_failures_per_ip: int = 20
@@ -212,6 +216,12 @@ class Settings:
         self.prometheus.validate()
         self.zabbix.validate()
         self.notify.validate()
+        if not 1 <= self.display_session_days <= 90:
+            raise ConfigError("OBSMAP_DISPLAY_SESSION_DAYS precisa estar entre 1 e 90")
+        if not 1 <= self.display_idle_hours <= self.display_session_days * 24:
+            raise ConfigError(
+                "OBSMAP_DISPLAY_IDLE_HOURS precisa ser ao menos 1 e no máximo a validade da sessão"
+            )
         if not 2 <= self.health_interval_s <= 300:
             raise ConfigError("OBSMAP_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
         if not 0 <= self.observability.metrics_port <= 65535:
@@ -271,6 +281,8 @@ def load_settings() -> Settings:
         public_url=os.environ.get("OBSMAP_PUBLIC_URL", "http://localhost:8000"),
         session_idle_minutes=_int("OBSMAP_SESSION_IDLE_MINUTES", 30),
         session_absolute_hours=_int("OBSMAP_SESSION_ABSOLUTE_HOURS", 12),
+        display_session_days=_int("OBSMAP_DISPLAY_SESSION_DAYS", 30),
+        display_idle_hours=_int("OBSMAP_DISPLAY_IDLE_HOURS", 72),
         limits=limits,
         prometheus=PrometheusSettings(
             url=os.environ.get("OBSMAP_PROMETHEUS_URL", "").rstrip("/"),

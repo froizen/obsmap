@@ -22,8 +22,8 @@ import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from obsmap.security.users import User
-from obsmap.web.deps import Auth
+from obsmap.security.users import Role, User
+from obsmap.web.deps import Auth, session_matches_role
 from obsmap.web.hub import Hub
 from obsmap.web.state import AppState
 
@@ -37,12 +37,12 @@ def visible_nodes(state: AppState, user: User) -> set[str]:
 
 
 def current_auth(state: AppState, token: str | None) -> Auth | None:
-    """Mesma regra de `require(Role.READER)`, para conferir a sessão no meio do stream."""
+    """Mesma regra de `require(Role.DISPLAY)` (a rota do stream), conferida no meio dele."""
     session = state.sessions.get(token)
     if session is None:
         return None
     user = state.users.get(session.user_id)
-    if user is None or user.disabled:
+    if user is None or user.disabled or not session_matches_role(session, user):
         return None
     if user.role.requires_mfa and not session.mfa_ok:
         return None
@@ -81,7 +81,9 @@ async def event_stream(
             if sent.get("health") != versions["health"]:
                 yield sse("health", state.health.view(visible_nodes(state, auth.user)))
                 news = True
-            if "runs" in sent and sent["runs"] != versions["runs"]:
+            # a tela não vê execuções: nem o aviso de que mudaram
+            show_runs = auth.user.role is not Role.DISPLAY
+            if show_runs and "runs" in sent and sent["runs"] != versions["runs"]:
                 yield sse("runs", {})
                 news = True
             if idle and not news:

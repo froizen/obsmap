@@ -89,6 +89,31 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   não atrasa execução nem login. Sem redirecionamento HTTP (não levaria o token a outro host).
 - Avisos repetidos (o mesmo login bloqueado, a mesma chave recusada) são agrupados por 15 min.
 
+## Papel tela (TV do NOC)
+
+Uma TV na sala de operação precisa ficar logada por dias, sem ninguém digitando senha e
+código de MFA toda manhã. Em vez de afrouxar a sessão de todo mundo, existe um papel próprio:
+
+- **Só o mapa.** A tela está abaixo do leitor: toda rota que exige leitor (execuções,
+  ações, auditoria, usuários) já a recusa. Só quatro rotas a aceitam, de forma explícita:
+  inventário, saúde, histórico de CPU e o stream. O inventário não leva nem a informação de
+  "tem credencial", e o stream não avisa mudança de execução.
+- **Nunca executa.** O papel não tem nível para executar, e o banco não guarda permissão de
+  ação para ele, venha a mudança da interface, da API ou do terminal.
+- **Sem MFA, com sessão própria.** A sessão da tela é marcada no banco e tem validade própria:
+  `OBSMAP_DISPLAY_IDLE_HOURS` (padrão 72 h parada, cobre a TV desligada no fim de semana) e
+  `OBSMAP_DISPLAY_SESSION_DAYS` (padrão 30 dias de idade máxima, depois exige login de novo).
+  O cookie ganha `Max-Age` para sobreviver a reinício do navegador da TV; quem decide a
+  validade continua sendo o servidor.
+- **Sessão e papel precisam combinar.** Uma sessão longa só vale para conta tela, e a conta
+  tela só usa sessão longa. Trocar o papel já derruba as sessões; esta regra é uma segunda
+  barreira contra um bug futuro que esqueça disso.
+- **Revogável.** O admin derruba a sessão da TV na aba Usuários ("Revogar sessões"), como
+  qualquer outra.
+
+O risco que sobra: quem pegar o cookie da TV vê o mapa dos grupos liberados para ela, por até
+30 dias, ou até a revogação. Por isso a conta tela deve ter só os grupos que a TV precisa mostrar.
+
 ## Atualização ao vivo (SSE)
 
 O mapa recebe a saúde por `GET /api/stream` (Server-Sent Events) em vez de perguntar a cada

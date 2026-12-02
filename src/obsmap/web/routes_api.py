@@ -12,7 +12,7 @@ from obsmap.executor.manager import ExecError
 from obsmap.security.passwords import WeakPasswordError
 from obsmap.security.sessions import COOKIE_NAME
 from obsmap.security.users import Role, User, UserError
-from obsmap.web.deps import Admin, Operator, Reader, StateDep
+from obsmap.web.deps import Admin, Operator, Reader, StateDep, Viewer
 from obsmap.web.state import AppState
 from obsmap.web.stream import event_stream, visible_nodes
 
@@ -29,7 +29,7 @@ def _http(exc: ExecError) -> HTTPException:
 
 
 @router.get("/inventory")
-def inventory(state: StateDep, auth: Reader) -> dict[str, Any]:
+def inventory(state: StateDep, auth: Viewer) -> dict[str, Any]:
     user = auth.user
     groups = {
         name: g.model_dump()
@@ -43,6 +43,9 @@ def inventory(state: StateDep, auth: Reader) -> dict[str, Any]:
         for n in state.inventory.nodes
         if n.group in groups
     ]
+    if user.role is Role.DISPLAY:  # a TV não executa nada: não precisa saber de credencial
+        for n in nodes:
+            del n["credential_ok"]
     return {"groups": groups, "nodes": nodes}
 
 
@@ -56,19 +59,19 @@ def actions(state: StateDep, auth: Reader) -> list[dict[str, Any]]:
 
 
 @router.get("/health")
-def health(state: StateDep, auth: Reader) -> dict[str, Any]:
+def health(state: StateDep, auth: Viewer) -> dict[str, Any]:
     """Saúde dos nós visíveis ao usuário, lida do cache (não consulta o Prometheus)."""
     return state.health.view(visible_nodes(state, auth.user))
 
 
 @router.get("/history")
-async def history(state: StateDep, auth: Reader) -> dict[str, Any]:
+async def history(state: StateDep, auth: Viewer) -> dict[str, Any]:
     """CPU dos últimos 15 min dos nós visíveis (gráfico do cartão), com cache de 1 min."""
     return await state.health.history(visible_nodes(state, auth.user))
 
 
 @router.get("/stream")
-def stream(request: Request, state: StateDep, auth: Reader) -> StreamingResponse:
+def stream(request: Request, state: StateDep, auth: Viewer) -> StreamingResponse:
     """Mudanças ao vivo (SSE): saúde dos nós e aviso de execuções. Ver web/stream.py."""
     if not state.hub.can_open(auth.user.id):
         raise HTTPException(429, "muitas conexões ao vivo abertas")
