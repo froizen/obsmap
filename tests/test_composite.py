@@ -54,7 +54,7 @@ def test_merge_metricas_e_alertas() -> None:
         ]
     )
     assert m.cpu_pct == 70.0  # Prometheus sem dado: vem do Zabbix
-    assert m.memory_pct == 40.0  # os dois têm: vale a primeira fonte
+    assert m.memory_pct == 99.0  # os dois têm: o pior caso vence
     assert m.disk_pct == 10.0
     assert [a.source for a in m.alerts] == ["prometheus", "zabbix"]
 

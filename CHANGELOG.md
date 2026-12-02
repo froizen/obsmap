@@ -52,6 +52,9 @@ inventários grandes. Inclui o papel **tela**, para deixar uma TV do NOC logada 
   novo, preservando os dados). Faça um backup antes de atualizar, como sempre.
 
 ### Corrigido
+- Com Prometheus e Zabbix juntos, CPU, memória e disco agora mostram o maior valor entre as
+  fontes (antes: o do Prometheus). A barra não contradiz mais o alerta: disco em 95% no Zabbix
+  não aparece como 29%.
 - Em telas estreitas, conteúdo largo podia alargar a coluna do mapa em vez de se ajustar.
 - Painel do nó: o motivo do estado ("alvo fora do ar") aparecia solto no fim do painel; agora
   fica junto do estado, e as métricas ganharam título.

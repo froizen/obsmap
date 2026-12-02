@@ -57,7 +57,7 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
 
 - **Fontes de dados** atrás de uma interface `Datasource`: Prometheus (`/api/v1/query` e
   `/api/v1/alerts`) e Zabbix (API JSON-RPC). As duas podem rodar juntas, mescladas por nó: `up`
-  pelo pior caso, métricas da primeira fonte que tiver o valor, alertas somados. Se uma cai, o
+  pelo pior caso, métricas pelo maior valor, alertas somados. Se uma cai, o
   mapa continua com a outra e mostra o aviso de dado parcial.
 - **Notificações do que só o obsmap sabe** (Telegram e webhook): pedido aguardando aprovação,
   runbook que falhou ou "não normalizou", e eventos de segurança (chave SSH trocada, login

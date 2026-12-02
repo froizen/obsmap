@@ -4,7 +4,8 @@ Regras de mesclagem, nesta ordem de confiança:
 
 - `up`: se alguma fonte diz que o nó está fora, ele está fora (o pior caso vence); se alguma
   diz que está no ar e nenhuma diz que está fora, está no ar; senão, sem dado.
-- CPU, memória e disco: o primeiro valor disponível, na ordem das fontes (Prometheus antes).
+- CPU, memória e disco: o maior valor entre as fontes (o pior caso vence, como no `up`). Assim
+  a barra nunca contradiz o alerta: se o Zabbix diz disco em 95%, o mapa não mostra 29%.
 - alertas: a união, cada um marcado com a fonte de origem.
 
 Uma fonte com erro não derruba as outras: vira erro parcial. Só quando todas falham a
@@ -83,13 +84,14 @@ def merge(parts: list[NodeMetrics]) -> NodeMetrics:
     ups = [p.up for p in parts if p.up is not None]
     up = None if not ups else all(ups)
 
-    def first(attr: str) -> float | None:
-        return next((v for p in parts if (v := getattr(p, attr)) is not None), None)
+    def worst(attr: str) -> float | None:
+        values = [v for p in parts if (v := getattr(p, attr)) is not None]
+        return max(values) if values else None
 
     return NodeMetrics(
         up=up,
-        cpu_pct=first("cpu_pct"),
-        memory_pct=first("memory_pct"),
-        disk_pct=first("disk_pct"),
+        cpu_pct=worst("cpu_pct"),
+        memory_pct=worst("memory_pct"),
+        disk_pct=worst("disk_pct"),
         alerts=[a for p in parts for a in p.alerts],
     )
