@@ -111,7 +111,8 @@ def test_login_leitor_e_flags_do_cookie(client: TestClient, state: AppState) -> 
     assert all("address" not in n for n in inv["nodes"])
     assert all("credential" not in n for n in inv["nodes"])
     assert all(n["credential_ok"] is True for n in inv["nodes"])  # linux-padrao configurada
-    assert all(n["links"] == [] for n in inv["nodes"])  # o exemplo não tem atalhos ativos
+    links = {n["name"]: [link["name"] for link in n["links"]] for n in inv["nodes"]}
+    assert links["web-01"] == ["Grafana", "Zabbix", "Prometheus"]  # "Procedimento" é só do db
 
 
 def test_inventario_traz_atalhos_prontos(client: TestClient, state: AppState) -> None:

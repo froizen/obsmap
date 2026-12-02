@@ -83,11 +83,16 @@ nodes:
 # label que o link usa fica sem o atalho. O ícone (grafana, zabbix, prometheus ou link) vem do
 # nome ou do endereço; `icon:` escolhe outro.
 #
-# links:
-#   - name: Grafana
-#     url: "https://grafana.exemplo.com/d/rYdddlPWk/node-exporter-full?var-instance={labels.instance}"
-#   - name: Zabbix
-#     url: "https://zabbix.exemplo.com/zabbix.php?action=search&search={name}"
-#   - name: Procedimento
-#     url: "https://wiki.exemplo.com/infra/{group}/{name}"
-#     groups: [db]
+# Grafana, Zabbix e wiki abaixo são endereços de EXEMPLO (troque pelos seus). O do Prometheus
+# aponta para o Prometheus falso do modo local (tools/fake_sources.py, porta 9099) e abre de
+# verdade: mostra o JSON da consulta `up` daquele nó.
+links:
+  - name: Grafana
+    url: "https://grafana.exemplo.com/d/rYdddlPWk/node-exporter-full?var-instance={labels.instance}"
+  - name: Zabbix
+    url: "https://zabbix.exemplo.com/zabbix.php?action=search&search={name}"
+  - name: Prometheus
+    url: "http://localhost:9099/api/v1/query?query=up%7Binstance%3D%22{labels.instance}%22%7D"
+  - name: Procedimento
+    url: "https://wiki.exemplo.com/infra/{group}/{name}"
+    groups: [db]
