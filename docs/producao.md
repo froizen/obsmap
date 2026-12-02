@@ -132,7 +132,10 @@ janela de manutenção, usuários, MFA e auditoria.
 3. Um nome DNS e certificado interno para a TV acessar por HTTPS.
 
 No inventário, `credential` é opcional: no piloto, basta nome, grupo, sistema, endereço e o
-label que liga ao Zabbix/Prometheus. `obsmap check-config` confirma o modo:
+label que liga ao Zabbix/Prometheus. Com Zabbix, `obsmap import-zabbix inventario.yaml` gera
+esse arquivo a partir dos hosts monitorados (com o mesmo token só leitura; detalhes no
+[tutorial, parte C](tutorial.md#c-na-sua-infraestrutura)). Revise, e `obsmap check-config`
+confirma o modo:
 
 ```
 modo só leitura: execução desligada (runbooks e credenciais não são carregados)

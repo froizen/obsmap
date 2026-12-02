@@ -22,6 +22,12 @@ entre versões menores, e ficam marcadas aqui.
   (403, inclusive para admin). Selo "só leitura" na interface e registro na auditoria. Guia
   em [docs/producao.md](https://github.com/froizen/obsmap/blob/main/docs/producao.md#piloto-só-leitura).
 - `credential` passou a ser opcional no inventário: o nó aparece no mapa e não executa.
+
+### Inventário
+- `obsmap import-zabbix ARQUIVO`: gera o inventário a partir dos hosts monitorados do Zabbix
+  (mesmo token só leitura), com filtro e prefixo de grupo (`--hostgroup`, `--strip-prefix`),
+  sistema e ícone pelos templates, endereço da interface principal e `zabbix_host` exato.
+  Nenhum nó sai com credencial; o comando só lê o Zabbix e só grava o arquivo, para revisão.
 - Atalhos no painel do nó (`links:` no inventário): Grafana, Zabbix, wiki ou o que for, com
   a URL montada por nó no servidor (`{name}`, `{group}`, `{labels.<chave>}`), só http(s).
   O botão leva o símbolo da ferramenta (Grafana, Zabbix, Prometheus), na cor do painel.

@@ -54,7 +54,47 @@ def _hostid(name: str) -> str:
     return str(1000 + list(DEFAULT).index(name))
 
 
+# Para `obsmap import-zabbix`: grupos, templates e interfaces de cada host.
+CATALOG = {
+    "web-01": (["Infra/Web", "Linux servers"], ["Linux by Zabbix agent", "Nginx by Zabbix agent"]),
+    "web-02": (["Infra/Web", "Linux servers"], ["Linux by Zabbix agent", "Nginx by Zabbix agent"]),
+    "db-01": (["Infra/Bancos"], ["Linux by Zabbix agent", "PostgreSQL by Zabbix agent 2"]),
+    "win-01": (["Infra/Windows"], ["Windows by Zabbix agent"]),
+    "app-01": (["Infra/Aplicação", "Discovered hosts"], ["Linux by Zabbix agent"]),
+    "cache-01": (["Infra/Aplicação"], ["Linux by Zabbix agent", "Redis by Zabbix agent 2"]),
+}
+
+
+def _host_import(params: dict[str, Any]) -> list[dict[str, Any]]:
+    groups_key = "hostgroups" if "selectHostGroups" in params else "groups"
+    out = []
+    with _lock:
+        for i, name in enumerate(_state):
+            groups, templates = CATALOG[name]
+            out.append(
+                {
+                    "hostid": _hostid(name),
+                    "host": name,
+                    "name": name.upper(),
+                    groups_key: [{"name": g} for g in groups],
+                    "parentTemplates": [{"name": t} for t in templates],
+                    "interfaces": [
+                        {
+                            "type": "1",
+                            "main": "1",
+                            "useip": "1",
+                            "ip": f"192.0.2.{20 + i}",
+                            "dns": "",
+                        }
+                    ],
+                }
+            )
+    return out
+
+
 def _host_get(params: dict[str, Any]) -> list[dict[str, Any]]:
+    if "filter" not in params:  # consulta do import (todos os hosts monitorados)
+        return _host_import(params)
     wanted = set(params.get("filter", {}).get("host", []))
     with _lock:
         return [

@@ -410,7 +410,25 @@ também os serviços do Zabbix).
 A configuração pode ir num `obsmap.env` (como no modo local) ou em variáveis de ambiente do
 serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../README.md).
 
-1. **Inventário** (`OBSMAP_INVENTORY`): copie `examples/inventory.yaml` e liste seus nós.
+1. **Inventário** (`OBSMAP_INVENTORY`): copie `examples/inventory.yaml` e liste seus nós. Com
+   Zabbix, dá para partir dos hosts que ele já conhece (mesmo token só leitura da fonte de
+   dados; precisa de `OBSMAP_ZABBIX_URL` e `OBSMAP_ZABBIX_TOKEN_FILE`):
+
+   ```bash
+   obsmap import-zabbix inventario.yaml --hostgroup 'Infra/*' --strip-prefix 'Infra/'
+   ```
+
+   - Só hosts **monitorados**. `--hostgroup` (curinga `*`, pode repetir) escolhe quais grupos
+     do Zabbix entram; o primeiro que bater vira o grupo do mapa, sem o `--strip-prefix`
+     (`Infra/Web` vira `web`). "Discovered hosts" só vale se for o único grupo do host.
+   - O nó ganha o nome técnico em minúsculas e `labels.zabbix_host` com o nome exato; Windows
+     e o ícone (rede, banco, web, container) saem dos templates; o endereço vem da interface
+     principal.
+   - **Nenhum nó sai com `credential`**: aparecem no mapa e não executam. Acrescente a
+     credencial só nos nós que podem rodar runbook.
+   - O comando **só lê** o Zabbix e **só grava o arquivo** (não sobrescreve sem `--force`;
+     `-` imprime na tela). Revise antes de apontar `OBSMAP_INVENTORY` para ele: o inventário
+     é a allowlist do painel. Rodar de novo gera outro arquivo, sem mesclar.
    - **Prometheus:** `labels.instance` precisa ser **exatamente** o label `instance` do alvo (ex.:
      `srv-web-01:9100`). Se você usa outro label, defina `OBSMAP_PROMETHEUS_INSTANCE_LABEL`.
    - **Zabbix:** `labels.zabbix_host` = nome **técnico** do host (o campo *Host name*, não o

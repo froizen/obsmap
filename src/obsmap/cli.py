@@ -279,6 +279,59 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     return 0
 
 
+async def _import_zabbix(settings: Settings, args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from obsmap.datasources.base import DatasourceError
+    from obsmap.datasources.zabbix import ZabbixDatasource
+    from obsmap.zabbix_import import build_inventory, fetch_hosts, render
+
+    if not settings.zabbix.url:
+        print("erro: defina OBSMAP_ZABBIX_URL e OBSMAP_ZABBIX_TOKEN_FILE", file=sys.stderr)
+        return 1
+    out = None if args.saida == "-" else Path(args.saida)
+    if out is not None and out.exists() and not args.force:
+        print(f"erro: {out} já existe (use --force para sobrescrever)", file=sys.stderr)
+        return 1
+    try:
+        ds = ZabbixDatasource(settings.zabbix)
+    except DatasourceError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 1
+    try:
+        hosts, version = await fetch_hosts(ds)
+    except DatasourceError as exc:
+        print(f"erro ao consultar o Zabbix: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        await ds.aclose()
+    data, report = build_inventory(hosts, args.hostgroup or ["*"], args.strip_prefix)
+    text = render(data, version)
+    if out is None:
+        sys.stdout.write(text)
+    else:
+        out.write_text(text, encoding="utf-8")
+    # o resumo vai para stderr: com `-`, stdout é só o YAML
+    log = sys.stderr
+    print(f"Zabbix {version}: {report.hosts_seen} hosts monitorados", file=log)
+    print(f"importados: {report.imported} nós em {len(data['groups'])} grupos", file=log)
+    if report.skipped_no_group:
+        sample = ", ".join(report.skipped_no_group[:10])
+        print(f"fora do filtro --hostgroup: {len(report.skipped_no_group)} ({sample})", file=log)
+    if report.renamed:
+        sample = ", ".join(f"{a} -> {b}" for a, b in report.renamed[:5])
+        print(
+            f"renomeados para o formato do inventário: {len(report.renamed)} ({sample})", file=log
+        )
+    if out is not None:
+        print(f"gravado em {out}: revise antes de apontar OBSMAP_INVENTORY para ele", file=log)
+    return 0
+
+
+def cmd_import_zabbix(args: argparse.Namespace) -> int:
+    return asyncio.run(_import_zabbix(load_settings(), args))
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -370,6 +423,26 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "check-notify", help="manda uma notificação de teste para cada canal configurado"
     ).set_defaults(func=cmd_check_notify)
+
+    z = sub.add_parser(
+        "import-zabbix",
+        help="gera um inventário a partir dos hosts do Zabbix (só lê; você revisa o arquivo)",
+    )
+    z.add_argument("saida", help="arquivo YAML a criar, ou - para a saída padrão")
+    z.add_argument(
+        "--hostgroup",
+        action="append",
+        metavar="PADRÃO",
+        help="só hosts destes grupos (curinga *, ex.: 'Infra/*'); pode repetir. Padrão: todos",
+    )
+    z.add_argument(
+        "--strip-prefix",
+        default="",
+        metavar="TEXTO",
+        help="tira este começo do nome do grupo (ex.: 'Infra/' faz 'Infra/Web' virar 'web')",
+    )
+    z.add_argument("--force", action="store_true", help="sobrescreve o arquivo de saída")
+    z.set_defaults(func=cmd_import_zabbix)
 
     s = sub.add_parser("serve", help="sobe o painel")
     s.add_argument("--host", default="127.0.0.1")

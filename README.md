@@ -159,6 +159,7 @@ Para usar na demo sem build: `export OBSMAP_IMAGE=ghcr.io/froizen/obsmap:main`, 
 | `obsmap check-config` | valida inventário, ações e credenciais |
 | `obsmap check-datasource` | consulta Prometheus/Zabbix uma vez e mostra o status de cada nó |
 | `obsmap check-notify` | manda uma notificação de teste para cada canal configurado |
+| `obsmap import-zabbix ARQUIVO [--hostgroup 'Infra/*'] [--strip-prefix 'Infra/']` | gera um inventário a partir dos hosts do Zabbix (só lê; você revisa) |
 | `obsmap serve [--ssl-certfile/--ssl-keyfile \| --behind-proxy]` | sobe o painel |
 
 ## Configuração (variáveis de ambiente)
