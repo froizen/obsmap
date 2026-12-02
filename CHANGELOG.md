@@ -4,7 +4,26 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
-## [Não lançado]
+## [0.3.0] - 2026-12-02
+
+Pronto para um piloto numa empresa sem pedir acesso a servidor: o modo **só leitura** desliga
+a execução no servidor, `import-zabbix` monta o inventário a partir do Zabbix, e a equipe
+ganha coordenação no mapa ("estou vendo" e janela de manutenção) e atalhos para as
+ferramentas que já usa.
+
+**Atualização:** o banco ganha duas tabelas ao subir (`acks` e `maintenance`), sem mexer
+nos dados. Faça um `obsmap backup` antes, como em toda atualização.
+
+### Piloto
+- **Modo só leitura** (`OBSMAP_READ_ONLY=true`): runbooks, credenciais e executores
+  SSH/WinRM nem são carregados, e o servidor recusa pedir ou aprovar execução (403,
+  inclusive para admin). Selo "só leitura" na interface e registro na auditoria. Guia em
+  [docs/producao.md](https://github.com/froizen/obsmap/blob/main/docs/producao.md#piloto-só-leitura).
+- `obsmap import-zabbix ARQUIVO`: gera o inventário a partir dos hosts monitorados do Zabbix
+  (mesmo token só leitura), com filtro e prefixo de grupo (`--hostgroup`, `--strip-prefix`),
+  sistema e ícone pelos templates, endereço da interface principal e `zabbix_host` exato.
+  Nenhum nó sai com credencial; o comando só lê o Zabbix e só grava o arquivo, para revisão.
+- `credential` passou a ser opcional no inventário: o nó aparece no mapa e não executa.
 
 ### Mapa
 - **Estou vendo**: operador ou admin avisa que está cuidando do nó; o nome aparece no cartão,
@@ -13,25 +32,12 @@ entre versões menores, e ficam marcadas aqui.
 - **Janela de manutenção**: motivo e duração (de 30 min a 3 dias pela interface; a API
   aceita de 5 min a 7 dias). O nó fica azul, sai da contagem de problemas, do "Só problemas"
   e do destaque da parede, e volta sozinho no fim. O painel do nó continua mostrando o que a
-  fonte de dados diz.
-- Tudo auditado (`node.ack`, `node.maintenance_started`...), inclusive os fins automáticos.
-
-### Segurança
-- **Modo só leitura** (`OBSMAP_READ_ONLY=true`), para pilotos: runbooks, credenciais e
-  executores SSH/WinRM nem são carregados, e o servidor recusa pedir ou aprovar execução
-  (403, inclusive para admin). Selo "só leitura" na interface e registro na auditoria. Guia
-  em [docs/producao.md](https://github.com/froizen/obsmap/blob/main/docs/producao.md#piloto-só-leitura).
-- `credential` passou a ser opcional no inventário: o nó aparece no mapa e não executa.
-
-### Inventário
-- `obsmap import-zabbix ARQUIVO`: gera o inventário a partir dos hosts monitorados do Zabbix
-  (mesmo token só leitura), com filtro e prefixo de grupo (`--hostgroup`, `--strip-prefix`),
-  sistema e ícone pelos templates, endereço da interface principal e `zabbix_host` exato.
-  Nenhum nó sai com credencial; o comando só lê o Zabbix e só grava o arquivo, para revisão.
-- Atalhos no painel do nó (`links:` no inventário): Grafana, Zabbix, wiki ou o que for, com
-  a URL montada por nó no servidor (`{name}`, `{group}`, `{labels.<chave>}`), só http(s).
-  O botão leva o símbolo da ferramenta (Grafana, Zabbix, Prometheus), na cor do painel.
-  A demo traz um atalho para o gráfico do nó no Prometheus.
+  fonte de dados diz. Tudo auditado (`node.ack`, `node.maintenance_started`...), inclusive
+  os fins automáticos.
+- **Atalhos** no painel do nó (`links:` no inventário): Grafana, Zabbix, wiki ou o que for,
+  com a URL montada por nó no servidor (`{name}`, `{group}`, `{labels.<chave>}`), só
+  http(s). O botão leva o símbolo da ferramenta (Grafana, Zabbix, Prometheus), na cor do
+  painel. A demo traz um atalho para o gráfico do nó no Prometheus.
 
 ## [0.2.0] - 2026-12-02
 
@@ -152,4 +158,6 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.3.0]: https://github.com/froizen/obsmap/releases/tag/v0.3.0
+[0.2.0]: https://github.com/froizen/obsmap/releases/tag/v0.2.0
 [0.1.0]: https://github.com/froizen/obsmap/releases/tag/v0.1.0
