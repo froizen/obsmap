@@ -91,6 +91,24 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE INDEX IF NOT EXISTS runs_created ON runs(created_at);
 
+-- Marcações de operação (marks.py): quem está vendo o nó e janela de manutenção.
+CREATE TABLE IF NOT EXISTS acks (
+    node        TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    username    TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS maintenance (
+    node        TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    username    TEXT NOT NULL,
+    reason      TEXT NOT NULL,
+    created_at  REAL NOT NULL,
+    ends_at     REAL NOT NULL
+);
+
 -- Último elo da auditoria: permite detectar truncamento do arquivo.
 CREATE TABLE IF NOT EXISTS audit_head (
     id    INTEGER PRIMARY KEY CHECK (id = 1),

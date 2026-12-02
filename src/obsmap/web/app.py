@@ -29,6 +29,7 @@ from obsmap.executor.winrm import WinRMRunner
 from obsmap.fsutil import ensure_private_dir
 from obsmap.health import HealthService
 from obsmap.inventory import load_inventory
+from obsmap.marks import MarkStore
 from obsmap.notify import AuditTranslator, Notifier, build_channels
 from obsmap.security.invites import InviteStore
 from obsmap.security.ratelimit import LoginLimiter
@@ -104,7 +105,10 @@ def build_state(
     if notifier is not None:
         audit.listeners.append(notifier.on_audit)
     hub = Hub()
+    marks = MarkStore(db)
     audit.listeners.append(hub.on_audit)  # mudança de execução -> evento "runs" no stream
+    # antes do aviso ao stream: a TV já recebe sem a manutenção vencida / o "estou vendo" resolvido
+    health.listeners.append(lambda: tidy_marks(marks, health, audit))
     health.listeners.append(lambda: hub.bump("health"))
     return AppState(
         settings=settings,
@@ -132,9 +136,24 @@ def build_state(
         health=health,
         telemetry=telemetry,
         invites=InviteStore(db),
+        marks=marks,
         notifier=notifier,
         hub=hub,
     )
+
+
+def tidy_marks(marks: MarkStore, health: HealthService, audit: AuditLog) -> None:
+    """Depois de cada consulta: encerra manutenção vencida e libera "estou vendo" de nó ok."""
+    for m in marks.purge():
+        audit.append("node.maintenance_ended", None, {"node": m.node, "auto": True})
+    if health.is_stale():
+        return  # sem dado fresco não dá para dizer que o nó voltou
+    for node, ack in marks.acks().items():
+        if health.node(node).status == "ok":
+            marks.release(node)
+            audit.append(
+                "node.ack_released", None, {"node": node, "by": ack.username, "auto": True}
+            )
 
 
 def create_app(settings: Settings | None = None, state: AppState | None = None) -> FastAPI:

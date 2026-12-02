@@ -139,6 +139,31 @@ com o inventário em Python, resposta limitada, e só os nós dos grupos visíve
 consulta no máximo uma vez por minuto, quantas abas estiverem abertas, inclusive quando a
 fonte está fora (não martela um Prometheus com problema).
 
+## Estou vendo e manutenção
+
+Marcações de coordenação da equipe sobre um nó (`POST`/`DELETE /api/nodes/{nó}/ack` e
+`/api/nodes/{nó}/maintenance`). Não mudam o que a fonte de dados diz: o status real continua
+indo para a interface, e a verificação pós-runbook ignora as marcações.
+
+- Só operador e admin, e só nos nós dos grupos que a pessoa enxerga. Nó de outro grupo,
+  inexistente ou um IP no lugar do nome dá 404 (não revela se existe). Leitor e tela: 403.
+- Toda marcação e todo fim, manual ou automático, vai para a auditoria (`node.ack`,
+  `node.ack_released`, `node.maintenance_started`, `node.maintenance_ended`).
+- **Manutenção esconde problema**, por isso tem freio: motivo obrigatório, duração de 5 min a
+  7 dias, sem "para sempre", e o fim é automático (auditado com `auto: true`). Mesmo em
+  manutenção, o painel do nó mostra o que a fonte de dados diz ("fonte de dados: fora do ar").
+- "Estou vendo" some sozinho quando o nó volta a ficar ok, mas só com dado fresco da fonte:
+  com a fonte fora, nada é concluído.
+- Texto livre (motivo, observação): no máximo 200 caracteres, quebras de linha removidas, e a
+  interface sempre insere como texto (nunca HTML).
+
+## Atalhos para outras ferramentas
+
+`links:` no inventário vira botões no painel do nó. A URL é montada no servidor: só
+`http(s)://`, só os placeholders `{name}`, `{group}` e `{labels.<chave>}` (endereço e
+credencial do nó nunca entram), valores codificados. O link abre em outra aba com
+`rel="noopener noreferrer"`.
+
 ## CSRF
 
 Além do `SameSite=Strict`, toda requisição que altera estado exige o cabeçalho `X-CSRF-Token`

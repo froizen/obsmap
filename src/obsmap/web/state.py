@@ -13,6 +13,7 @@ from obsmap.executor.manager import ExecutionManager
 from obsmap.executor.ssh import HostKeyStore
 from obsmap.health import HealthService
 from obsmap.inventory import Inventory
+from obsmap.marks import MarkStore
 from obsmap.notify import Notifier
 from obsmap.security.invites import InviteStore
 from obsmap.security.ratelimit import LoginLimiter
@@ -38,5 +39,6 @@ class AppState:
     health: HealthService
     telemetry: Telemetry
     invites: InviteStore
+    marks: MarkStore
     notifier: Notifier | None = None
     hub: Hub = field(default_factory=Hub)

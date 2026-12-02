@@ -36,6 +36,11 @@ def visible_nodes(state: AppState, user: User) -> set[str]:
     return {n.name for n in state.inventory.nodes if user.can_view_group(n.group)}
 
 
+def health_view(state: AppState, user: User) -> dict[str, Any]:
+    """Saúde dos nós visíveis, com "estou vendo" e manutenção de cada um."""
+    return state.marks.decorate(state.health.view(visible_nodes(state, user)))
+
+
 def current_auth(state: AppState, token: str | None) -> Auth | None:
     """Mesma regra de `require(Role.DISPLAY)` (a rota do stream), conferida no meio dele."""
     session = state.sessions.get(token)
@@ -79,7 +84,7 @@ async def event_stream(
             versions = hub.snapshot()
             news = False
             if sent.get("health") != versions["health"]:
-                yield sse("health", state.health.view(visible_nodes(state, auth.user)))
+                yield sse("health", health_view(state, auth.user))
                 news = True
             # a tela não vê execuções: nem o aviso de que mudaram
             show_runs = auth.user.role is not Role.DISPLAY

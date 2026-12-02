@@ -9,12 +9,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from obsmap.executor.manager import ExecError
+from obsmap.inventory import Node
+from obsmap.marks import MAX_MAINTENANCE_H, MAX_NOTE, MIN_MAINTENANCE_MIN, MarkError
 from obsmap.security.passwords import WeakPasswordError
 from obsmap.security.sessions import COOKIE_NAME
 from obsmap.security.users import Role, User, UserError
 from obsmap.web.deps import Admin, Operator, Reader, StateDep, Viewer
 from obsmap.web.state import AppState
-from obsmap.web.stream import event_stream, visible_nodes
+from obsmap.web.stream import event_stream, health_view, visible_nodes
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -65,7 +67,85 @@ def actions(state: StateDep, auth: Reader) -> list[dict[str, Any]]:
 @router.get("/health")
 def health(state: StateDep, auth: Viewer) -> dict[str, Any]:
     """Saúde dos nós visíveis ao usuário, lida do cache (não consulta o Prometheus)."""
-    return state.health.view(visible_nodes(state, auth.user))
+    return health_view(state, auth.user)
+
+
+# --- estou vendo e manutenção ----------------------------------------------------------
+
+
+def _node_for(state: AppState, user: User, name: str) -> Node:
+    """Nó do inventário que o usuário enxerga; qualquer outra coisa é 404 (não revela se existe)."""
+    node = state.inventory.get(name)
+    if node is None or not user.can_view_group(node.group):
+        raise HTTPException(404, "nó não encontrado")
+    return node
+
+
+class AckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=MAX_NOTE)
+
+
+class MaintenanceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1, max_length=MAX_NOTE)
+    minutes: int = Field(ge=MIN_MAINTENANCE_MIN, le=MAX_MAINTENANCE_H * 60)
+
+
+@router.post("/nodes/{name}/ack")
+def ack_node(name: str, body: AckIn, state: StateDep, auth: Operator) -> dict[str, Any]:
+    node = _node_for(state, auth.user, name)
+    try:
+        ack = state.marks.ack(node.name, auth.user.id, auth.user.username, body.note)
+    except MarkError as e:
+        raise HTTPException(422, str(e)) from e
+    state.audit.append("node.ack", auth.user.username, {"node": node.name, "note": ack.note})
+    state.hub.bump("health")
+    return ack.to_dict()
+
+
+@router.delete("/nodes/{name}/ack")
+def release_node(name: str, state: StateDep, auth: Operator) -> dict[str, Any]:
+    node = _node_for(state, auth.user, name)
+    ack = state.marks.release(node.name)
+    if ack is not None:
+        state.audit.append(
+            "node.ack_released", auth.user.username, {"node": node.name, "by": ack.username}
+        )
+        state.hub.bump("health")
+    return {"released": ack is not None}
+
+
+@router.post("/nodes/{name}/maintenance")
+def start_maintenance(
+    name: str, body: MaintenanceIn, state: StateDep, auth: Operator
+) -> dict[str, Any]:
+    node = _node_for(state, auth.user, name)
+    try:
+        m = state.marks.start_maintenance(
+            node.name, auth.user.id, auth.user.username, body.reason, body.minutes
+        )
+    except MarkError as e:
+        raise HTTPException(422, str(e)) from e
+    state.audit.append(
+        "node.maintenance_started",
+        auth.user.username,
+        {"node": node.name, "reason": m.reason, "until": m.until},
+    )
+    state.hub.bump("health")
+    return m.to_dict()
+
+
+@router.delete("/nodes/{name}/maintenance")
+def end_maintenance(name: str, state: StateDep, auth: Operator) -> dict[str, Any]:
+    node = _node_for(state, auth.user, name)
+    m = state.marks.end_maintenance(node.name)
+    if m is not None:
+        state.audit.append(
+            "node.maintenance_ended", auth.user.username, {"node": node.name, "by": m.username}
+        )
+        state.hub.bump("health")
+    return {"ended": m is not None}
 
 
 @router.get("/history")

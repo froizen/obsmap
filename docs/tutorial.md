@@ -183,6 +183,9 @@ No topo aparece **`ao vivo · prometheus+zabbix`**, e os seis nós aparecem **ve
 - Os **números do topo** filtram por estado. **`/`** vai para a busca e **Esc** fecha o painel
   do nó.
 - O botão de **sol/lua** troca o tema.
+- No painel do nó, operador e admin têm **Estou vendo** (a equipe e a TV veem quem está
+  cuidando; some sozinho quando o nó volta a verde) e **Manutenção** (motivo e duração: o nó
+  fica azul, sai da contagem de problemas e da parede, e volta sozinho no fim do prazo).
 
 ### A8. Provocando problemas
 

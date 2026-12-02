@@ -7,6 +7,14 @@ entre versões menores, e ficam marcadas aqui.
 ## [Não lançado]
 
 ### Mapa
+- **Estou vendo**: operador ou admin avisa que está cuidando do nó; o nome aparece no cartão,
+  na colmeia e em destaque na parede da TV. Quem marca de novo assume; some sozinho quando o
+  nó volta a ficar ok.
+- **Janela de manutenção**: motivo e duração (de 30 min a 3 dias pela interface; a API
+  aceita de 5 min a 7 dias). O nó fica azul, sai da contagem de problemas, do "Só problemas"
+  e do destaque da parede, e volta sozinho no fim. O painel do nó continua mostrando o que a
+  fonte de dados diz.
+- Tudo auditado (`node.ack`, `node.maintenance_started`...), inclusive os fins automáticos.
 - Atalhos no painel do nó (`links:` no inventário): Grafana, Zabbix, wiki ou o que for, com
   a URL montada por nó no servidor (`{name}`, `{group}`, `{labels.<chave>}`), só http(s).
   O botão leva o símbolo da ferramenta (Grafana, Zabbix, Prometheus), na cor do painel.

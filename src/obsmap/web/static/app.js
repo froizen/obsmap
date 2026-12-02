@@ -68,9 +68,10 @@ const HEALTH_LABEL = {
   critical: "crítico",
   down: "fora do ar",
   unknown: "sem dados",
+  maintenance: "manutenção",
 };
 // Ordem de gravidade: o mapa mostra os piores primeiro dentro de cada grupo.
-const SEVERITY = { down: 0, critical: 1, warning: 2, unknown: 3, ok: 4 };
+const SEVERITY = { down: 0, critical: 1, warning: 2, unknown: 3, maintenance: 4, ok: 5 };
 
 // ---------- utilitários ----------
 
@@ -430,8 +431,22 @@ window.addEventListener("hashchange", () => {
   if (state.me && !$("#view-main").hidden) applyDeepLink();
 });
 
+// Em manutenção, o nó mostra "manutenção" no lugar do estado da fonte (que fica em `real`):
+// sai da contagem de problemas, do filtro "Só problemas" e do destaque da parede.
 function nodeHealth(name) {
-  return state.health?.nodes?.[name] || { status: "unknown", reasons: [], alerts: [] };
+  const h = state.health?.nodes?.[name];
+  if (!h) return { status: "unknown", reasons: [], alerts: [] };
+  if (!h.maintenance) return h;
+  // o motivo da manutenção aparece no bloco próprio; aqui só o que a fonte de dados diz
+  const reasons = h.status === "ok" ? [] : [`fonte de dados: ${HEALTH_LABEL[h.status]}`];
+  return { ...h, status: "maintenance", real: h.status, reasons };
+}
+
+function fmtClock(ts) {
+  const d = toDate(ts);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return sameDay ? hm : `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hm}`;
 }
 
 async function loadHealth() {
@@ -448,6 +463,8 @@ async function loadHealth() {
 
 // Aviso em linguagem de operação: "web-02 caiu", "web-02 voltou a verde".
 function changeMessage(name, before, after) {
+  if (after === "maintenance") return [`${name} entrou em manutenção`, "info"];
+  if (before === "maintenance") return [`${name} saiu da manutenção (${HEALTH_LABEL[after]})`, after === "ok" ? "ok" : "warn"];
   if (after === "down") return [`${name} caiu (fora do ar)`, "error"];
   if (after === "critical") return [`${name} em estado crítico`, "error"];
   if (after === "ok" && before !== "unknown") return [`${name} voltou a verde`, "ok"];
@@ -463,7 +480,8 @@ function detectChanges() {
   const prev = state.lastStatus;
   state.changed = new Set();
   if (prev) {
-    for (const [name, h] of Object.entries(nodes)) {
+    for (const name of Object.keys(nodes)) {
+      const h = nodeHealth(name);
       const before = prev[name];
       if (!before || before === h.status) continue;
       state.changed.add(name);
@@ -474,7 +492,7 @@ function detectChanges() {
       if (!state.wall) toast(msg, kind, 7000); // na parede, a linha do tempo faz esse papel
     }
   }
-  state.lastStatus = Object.fromEntries(Object.entries(nodes).map(([n, h]) => [n, h.status]));
+  state.lastStatus = Object.fromEntries(Object.keys(nodes).map((n) => [n, nodeHealth(n).status]));
 }
 
 function renderHealthHeader() {
@@ -516,9 +534,9 @@ function renderHealthHeader() {
 // Contadores do topo: criados uma vez e atualizados no lugar (o pulso de "fora do ar"
 // segue contínuo; o número que muda dá um pulinho).
 function renderStats() {
-  const counts = { total: state.inventory.nodes.length, ok: 0, warning: 0, critical: 0, down: 0, unknown: 0 };
+  const counts = { total: state.inventory.nodes.length, ok: 0, warning: 0, critical: 0, down: 0, unknown: 0, maintenance: 0 };
   for (const n of state.inventory.nodes) counts[nodeHealth(n.name).status] += 1;
-  const keys = ["total", "ok", "warning", "critical", "down", "unknown"];
+  const keys = ["total", "ok", "warning", "critical", "down", "unknown", "maintenance"];
   if (!mapView.stats) {
     mapView.stats = new Map();
     for (const key of keys) {
@@ -785,6 +803,7 @@ function fillCard(card, n) {
         { class: "pills" },
         el("span", { class: "state-pill" }, el("span", { class: "dot" }), HEALTH_LABEL[h.status]),
         phase ? el("span", { class: `run-pill run-pill-${phase}` }, RUN_PHASE_LABEL[phase]) : null,
+        h.ack ? el("span", { class: "ack-pill", title: ackText(h.ack) }, icon("eye"), h.ack.by) : null,
       ),
     ),
     el("span", { class: "node-name" }, n.name),
@@ -819,6 +838,7 @@ function nodeCard(n) {
   const sig = JSON.stringify([
     h.status,
     h.reasons,
+    h.ack?.by,
     round(h.cpu_pct),
     round(h.memory_pct),
     round(h.disk_pct),
@@ -1022,10 +1042,10 @@ function hexEl(n) {
   const h = nodeHealth(n.name);
   const phase = runPhase(n.name);
   const changed = hex.classList.contains("changed");
-  hex.className = `hex st-${h.status}${phase ? ` run-${phase}` : ""}${state.selected === n.name ? " selected" : ""}${matchesFilter(n) ? "" : " dimmed"}${changed ? " changed" : ""}`;
+  hex.className = `hex st-${h.status}${phase ? ` run-${phase}` : ""}${h.ack ? " acked" : ""}${state.selected === n.name ? " selected" : ""}${matchesFilter(n) ? "" : " dimmed"}${changed ? " changed" : ""}`;
   hex.setAttribute("aria-label", `${n.name}: ${HEALTH_LABEL[h.status]}${phase ? `, ${RUN_PHASE_LABEL[phase]}` : ""}`);
   hex.setAttribute("aria-pressed", state.selected === n.name ? "true" : "false");
-  hex.title = `${n.name} · ${HEALTH_LABEL[h.status]}`;
+  hex.title = `${n.name} · ${HEALTH_LABEL[h.status]}${h.ack ? ` · ${ackText(h.ack)}` : ""}`;
   hex._name.textContent = n.name;
   hex._val.textContent = phase
     ? "runbook"
@@ -1184,6 +1204,133 @@ function meter(label, value) {
   return el("div", { class: "meter" }, el("span", {}, label), bar, el("span", {}, `${pct.toFixed(0)}%`));
 }
 
+// ---------- estou vendo e manutenção ----------
+
+const CAN_MARK = new Set(["operator", "admin"]);
+const MAINT_OPTIONS = [
+  [30, "30 min"],
+  [60, "1 hora"],
+  [120, "2 horas"],
+  [240, "4 horas"],
+  [480, "8 horas"],
+  [1440, "24 horas"],
+  [4320, "3 dias"],
+];
+const marksView = { form: null, open: null };
+
+function ackText(ack) {
+  return `${ack.by} está vendo (${fmtAgo(ack.since)})${ack.note ? `: ${ack.note}` : ""}`;
+}
+
+// Sem aviso próprio: a mudança de estado já gera o aviso ("web-02 entrou em manutenção").
+async function markAction(path, method, body) {
+  try {
+    await api(path, { method, body });
+    await refreshHealth();
+    return true;
+  } catch (e) {
+    if (e.status === 401) handleExpired();
+    else toast(e.message);
+    return false;
+  }
+}
+
+// O formulário é criado uma vez e reaproveitado: a atualização ao vivo redesenha o painel a
+// cada poucos segundos e não pode apagar o que a pessoa está digitando.
+function maintForm() {
+  if (marksView.form) return marksView.form;
+  const reason = el("input", { name: "reason", maxlength: "200", required: true, autocomplete: "off", placeholder: "ex.: troca de disco, patch do kernel" });
+  const minutes = el("select", { name: "minutes" }, MAINT_OPTIONS.map(([v, l]) => el("option", { value: String(v) }, l)));
+  minutes.value = "60";
+  const form = el(
+    "form",
+    { class: "maint-form" },
+    el("label", {}, "Motivo", reason),
+    el("label", {}, "Duração", minutes),
+    el(
+      "div",
+      { class: "marks-actions" },
+      el("button", { type: "submit", class: "btn btn-primary" }, "Iniciar manutenção"),
+      el("button", { type: "button", class: "btn btn-ghost", onclick: () => toggleMaintForm(null) }, "Cancelar"),
+    ),
+  );
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const name = marksView.open;
+    const ok = await markAction(
+      `/api/nodes/${encodeURIComponent(name)}/maintenance`,
+      "POST",
+      { reason: reason.value, minutes: Number(minutes.value) },
+    );
+    if (ok) {
+      reason.value = "";
+      toggleMaintForm(null);
+    }
+  });
+  form._reason = reason;
+  marksView.form = form;
+  return form;
+}
+
+function toggleMaintForm(name) {
+  marksView.open = name;
+  const node = selectedNode();
+  if (node) renderNodeMarks(node, nodeHealth(node.name));
+  if (name) marksView.form?._reason.focus();
+}
+
+function renderNodeMarks(node, h) {
+  const box = $("#panel-marks");
+  const base = `/api/nodes/${encodeURIComponent(node.name)}`;
+  const can = CAN_MARK.has(state.me?.role);
+  if (marksView.open && marksView.open !== node.name) marksView.open = null;
+  const info = [];
+  if (h.maintenance) {
+    const m = h.maintenance;
+    info.push(
+      el(
+        "div",
+        { class: "mark mark-maint" },
+        icon("clock"),
+        el("span", {}, el("strong", {}, `Manutenção até ${fmtClock(m.until)}`), ` · ${m.by}: ${m.reason}`),
+      ),
+    );
+  }
+  if (h.ack) info.push(el("div", { class: "mark mark-ack" }, icon("eye"), el("span", {}, ackText(h.ack))));
+  let buttons = null;
+  if (can) {
+    const mine = h.ack && h.ack.by === state.me?.username;
+    const ackBtn = mine
+      ? el("button", { type: "button", class: "btn", onclick: () => markAction(`${base}/ack`, "DELETE") }, icon("eye"), "Liberar")
+      : el(
+          "button",
+          {
+            type: "button",
+            class: "btn",
+            title: h.ack ? `Assumir no lugar de ${h.ack.by}` : "Avisar a equipe que você está cuidando deste nó",
+            onclick: () => markAction(`${base}/ack`, "POST", { note: "" }),
+          },
+          icon("eye"),
+          h.ack ? "Assumir" : "Estou vendo",
+        );
+    let maintBtn = null;
+    if (h.maintenance) {
+      maintBtn = el(
+        "button",
+        { type: "button", class: "btn", onclick: () => markAction(`${base}/maintenance`, "DELETE") },
+        icon("clock"),
+        "Encerrar manutenção",
+      );
+    } else if (marksView.open !== node.name) {
+      maintBtn = el("button", { type: "button", class: "btn", onclick: () => toggleMaintForm(node.name) }, icon("clock"), "Manutenção");
+    }
+    buttons = el("div", { class: "marks-actions" }, ackBtn, maintBtn);
+  }
+  const form = can && !h.maintenance && marksView.open === node.name ? maintForm() : null;
+  box.replaceChildren(...[...info, buttons, form].filter(Boolean));
+  box.hidden = !info.length && !buttons;
+}
+
 function renderNodeHealth(node) {
   const h = nodeHealth(node.name);
   const status = $("#panel-status");
@@ -1195,6 +1342,7 @@ function renderNodeHealth(node) {
       h.reasons?.length ? el("ul", { class: "reasons" }, h.reasons.map((r) => el("li", {}, r))) : null,
     ].filter(Boolean),
   );
+  renderNodeMarks(node, h);
   $("#panel-icon").replaceChildren(nodeIcon(node, true));
   const parts = [el("h3", { class: "subhead" }, "Métricas agora")];
   parts.push(meter("CPU", h.cpu_pct), meter("Memória", h.memory_pct), meter("Disco", h.disk_pct));
@@ -1942,6 +2090,7 @@ function wallMeta(name, h) {
     return [since ? `há ${fmtDuration(Date.now() - since)}` : "", (h.reasons || [])[0] || ""].filter(Boolean).join(" · ");
   }
   if (h.status === "unknown") return "sem dados da fonte";
+  if (h.status === "maintenance") return `até ${fmtClock(h.maintenance.until)} · ${h.maintenance.reason}`;
   return ""; // ok: as barras de CPU, memória e disco já dizem tudo
 }
 
@@ -1976,7 +2125,9 @@ function wallTile(n) {
     const st = el("span", { class: "wt-state" });
     const meta = el("span", { class: "wt-meta" });
     const bars = el("span", { class: "wt-bars" });
-    t = el("div", { class: "wtile" }, el("span", { class: "wt-name" }, n.name), st, bars, meta);
+    const ack = el("span", { class: "wt-ack" });
+    t = el("div", { class: "wtile" }, el("span", { class: "wt-name" }, n.name), st, ack, bars, meta);
+    t._ack = ack;
     t._st = st;
     t._meta = meta;
     t._bars = bars;
@@ -1994,17 +2145,19 @@ function wallTile(n) {
   t._bars.hidden = metrics.length === 0; // fora do ar: sem métrica, fica o motivo
   t._bars.replaceChildren(...metrics.map(([label, v]) => wallBar(label, v)));
   t._meta.textContent = wallMeta(n.name, h);
+  t._ack.hidden = !h.ack;
+  t._ack.replaceChildren(...(h.ack ? [icon("eye"), `${h.ack.by} está vendo`] : []));
   return t;
 }
 
 function renderWall() {
   if (!state.wall) return;
   const nodes = state.inventory.nodes;
-  const counts = { down: 0, critical: 0, warning: 0, ok: 0, unknown: 0 };
+  const counts = { down: 0, critical: 0, warning: 0, ok: 0, unknown: 0, maintenance: 0 };
   for (const n of nodes) counts[nodeHealth(n.name).status] += 1;
   if (!wallView.counts) {
     wallView.counts = new Map();
-    for (const key of ["down", "critical", "warning", "ok", "unknown"]) {
+    for (const key of ["down", "critical", "warning", "ok", "unknown", "maintenance"]) {
       const value = el("b", {});
       const box = el("div", { class: `wc st-${key}` }, value, el("span", {}, HEALTH_LABEL[key]));
       wallView.counts.set(key, { box, value });
