@@ -4,7 +4,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
-## [Não lançado]
+## [0.2.0] - 2026-12-02
+
+O mapa ficou vivo: mudanças chegam na hora, o que tem problema chama atenção sozinho, e
+há três jeitos de olhar a infra (cartões, colmeia e a parede da TV), pensados também para
+inventários grandes. Inclui o papel **tela**, para deixar uma TV do NOC logada com segurança.
+
+**Atualização:** o banco é migrado ao subir (a tabela de usuários é recriada). Faça um
+`obsmap backup` antes, como em toda atualização.
 
 ### Mapa
 - Atualização ao vivo por SSE (`/api/stream`): o nó fica vermelho logo depois da consulta à
@@ -31,6 +38,9 @@ entre versões menores, e ficam marcadas aqui.
   o resto vira resumo por grupo. Se a conexão parar, um aviso grande cobre a tela e os
   cartões ficam cinza: a TV nunca mostra "tudo verde" com dado velho. Mantém a tela acesa
   e esconde o cursor.
+- CPU, memória e disco em todo lugar: barras grandes em cada cartão da parede e uma linha
+  curta ("CPU 23% · MEM 41% · DSK 37%") no modo compacto, com o valor alto em amarelo
+  (75%) ou vermelho (90%).
 
 ### Segurança
 - Papel **tela** para a TV do NOC: só vê o mapa dos grupos liberados (execuções, ações,
