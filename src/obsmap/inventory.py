@@ -30,12 +30,24 @@ _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 _FIELD = re.compile(r"^(name|group|labels\.[A-Za-z0-9_.-]{1,64})$")
 
 
+LinkIcon = Literal["grafana", "zabbix", "prometheus", "link"]
+_KNOWN_TOOLS: tuple[LinkIcon, ...] = ("grafana", "zabbix", "prometheus")
+
+
 class Link(_Strict):
     """Atalho para outra ferramenta (Grafana, Zabbix, wiki...), montado por nó no servidor."""
 
     name: Annotated[str, StringConstraints(min_length=1, max_length=32)]
     url: Annotated[str, StringConstraints(min_length=1, max_length=2048)]
     groups: list[Name] | None = None  # só nestes grupos; ausente = todos
+    icon: LinkIcon | None = None  # ausente: deduzido do nome ou da URL
+
+    @property
+    def effective_icon(self) -> LinkIcon:
+        if self.icon is not None:
+            return self.icon
+        name, host = self.name.lower(), urlsplit(_PLACEHOLDER.sub("x", self.url)).netloc.lower()
+        return next((t for t in _KNOWN_TOOLS if t in name or t in host), "link")
 
     @model_validator(mode="after")
     def _check(self) -> Link:
@@ -128,7 +140,7 @@ class Inventory(_Strict):
 
     def links_for(self, node: Node) -> list[dict[str, str]]:
         return [
-            {"name": link.name, "url": url}
+            {"name": link.name, "url": url, "icon": link.effective_icon}
             for link in self.links
             if (url := link.render(node)) is not None
         ]

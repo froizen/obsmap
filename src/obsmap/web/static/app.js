@@ -1355,6 +1355,7 @@ function renderNodeRuns(node) {
 
 // Atalhos para outras ferramentas (Grafana, Zabbix...). A URL vem pronta do servidor, a
 // partir do inventário; aqui só conferimos o esquema antes de virar link.
+const TOOL_ICONS = new Set(["grafana", "zabbix", "prometheus"]);
 function renderNodeLinks(node) {
   const box = $("#panel-links");
   const links = (node.links || []).filter((l) => /^https?:\/\//i.test(l.url));
@@ -1364,7 +1365,7 @@ function renderNodeLinks(node) {
       el(
         "a",
         { class: "btn node-link", href: l.url, target: "_blank", rel: "noopener noreferrer" },
-        icon("external"),
+        icon(TOOL_ICONS.has(l.icon) ? l.icon : "external"),
         l.name,
       ),
     ),

@@ -428,6 +428,9 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
      ```
 
      `groups: [db]` limita um atalho a alguns grupos; um nó sem o label usado fica sem ele.
+     O botão leva o símbolo do Grafana, do Zabbix ou do Prometheus quando o nome ou o
+     endereço do atalho cita a ferramenta; para escolher, use `icon:` (`grafana`, `zabbix`,
+     `prometheus` ou `link`).
 2. **Fontes de dados**: Prometheus, Zabbix ou os dois (mesclados por nó, como em A8).
    - **Prometheus:** `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
      use `OBSMAP_PROMETHEUS_TOKEN_FILE` (só enviado por https). Para uma CA interna,

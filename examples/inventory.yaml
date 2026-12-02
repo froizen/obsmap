@@ -80,7 +80,8 @@ nodes:
 # Atalhos opcionais no painel do nó (Grafana, Zabbix, wiki, runbook em texto...). A URL é
 # montada no servidor para cada nó: {name}, {group} e {labels.<chave>}, com o valor
 # codificado. Só https:// ou http://. `groups` limita o atalho a alguns grupos; um nó sem o
-# label que o link usa fica sem o atalho.
+# label que o link usa fica sem o atalho. O ícone (grafana, zabbix, prometheus ou link) vem do
+# nome ou do endereço; `icon:` escolhe outro.
 #
 # links:
 #   - name: Grafana

@@ -121,7 +121,11 @@ def test_inventario_traz_atalhos_prontos(client: TestClient, state: AppState) ->
     client.post("/api/auth/login", json={"username": "leitor", "password": SENHA})
     nodes = {n["name"]: n for n in client.get("/api/inventory").json()["nodes"]}
     assert nodes["web-01"]["links"] == [
-        {"name": "Grafana", "url": "https://g.exemplo/d/x?var-instance=web-01%3A9100"}
+        {
+            "name": "Grafana",
+            "url": "https://g.exemplo/d/x?var-instance=web-01%3A9100",
+            "icon": "grafana",
+        }
     ]
 
 

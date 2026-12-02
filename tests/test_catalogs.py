@@ -193,8 +193,12 @@ def test_link_montado_por_no_com_valor_codificado() -> None:
     node = inv.get("a")
     assert node is not None
     assert inv.links_for(node) == [
-        {"name": "Grafana", "url": "https://g.exemplo/d/x?var-instance=a%3A9100%26x%3D%3Cy%3E"},
-        {"name": "Wiki", "url": "https://w.exemplo/g/a"},
+        {
+            "name": "Grafana",
+            "url": "https://g.exemplo/d/x?var-instance=a%3A9100%26x%3D%3Cy%3E",
+            "icon": "grafana",
+        },
+        {"name": "Wiki", "url": "https://w.exemplo/g/a", "icon": "link"},
     ]
 
 
@@ -235,3 +239,25 @@ def test_inventario_da_demo_tem_link_valido() -> None:
     node = inv.get("web-01")
     assert node is not None
     assert inv.links_for(node)[0]["url"].endswith("%22web-01%3A9100%22%7D&g0.tab=0")
+
+
+@pytest.mark.parametrize(
+    ("link", "icone"),
+    [
+        ({"name": "Painel", "url": "https://grafana.interno/d/x"}, "grafana"),
+        ({"name": "Zabbix", "url": "https://monitor.interno/"}, "zabbix"),
+        ({"name": "Métricas", "url": "https://prometheus.interno/graph"}, "prometheus"),
+        ({"name": "Wiki", "url": "https://wiki.interno/{name}"}, "link"),
+        # o explícito vence
+        ({"name": "Grafana", "url": "https://x.interno/", "icon": "link"}, "link"),
+    ],
+)
+def test_icone_do_atalho(link: dict[str, object], icone: str) -> None:
+    node = _with_links([link]).get("a")
+    assert node is not None
+    assert _with_links([link]).links_for(node)[0]["icon"] == icone
+
+
+def test_icone_desconhecido_recusado() -> None:
+    with pytest.raises(ValidationError):
+        _with_links([{"name": "X", "url": "https://x/", "icon": "javascript"}])

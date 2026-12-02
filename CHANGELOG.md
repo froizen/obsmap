@@ -9,6 +9,7 @@ entre versões menores, e ficam marcadas aqui.
 ### Mapa
 - Atalhos no painel do nó (`links:` no inventário): Grafana, Zabbix, wiki ou o que for, com
   a URL montada por nó no servidor (`{name}`, `{group}`, `{labels.<chave>}`), só http(s).
+  O botão leva o símbolo da ferramenta (Grafana, Zabbix, Prometheus), na cor do painel.
   A demo traz um atalho para o gráfico do nó no Prometheus.
 
 ## [0.2.0] - 2026-12-02
