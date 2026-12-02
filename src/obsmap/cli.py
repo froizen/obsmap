@@ -244,16 +244,27 @@ def cmd_check_notify(_args: argparse.Namespace) -> int:
 def cmd_check_config(_args: argparse.Namespace) -> int:
     settings = load_settings()
     inv = load_inventory(settings.inventory_path)
-    cat = load_catalog(settings.actions_path)
-    creds = load_credentials(settings.credentials_path)
-    missing = sorted({n.credential for n in inv.nodes} - set(creds.credentials))
     print(f"inventário: {len(inv.nodes)} nós em {len(inv.groups)} grupos")
-    print(f"ações: {len(cat.actions)}")
-    print(f"credenciais: {len(creds.credentials)}")
     print(f"fonte de dados: {' + '.join(_describe_sources(settings)) or 'nenhuma'}")
     print(f"notificações: {_describe_notify(settings)}")
+    if settings.read_only:
+        # nem abre runbooks e credenciais: no piloto, esses arquivos podem nem existir
+        print("modo só leitura: execução desligada (runbooks e credenciais não são carregados)")
+        return 0
+    cat = load_catalog(settings.actions_path)
+    creds = load_credentials(settings.credentials_path)
+    used = {n.credential for n in inv.nodes if n.credential is not None}
+    missing = sorted(used - set(creds.credentials))
+    print(f"ações: {len(cat.actions)}")
+    print(f"credenciais: {len(creds.credentials)}")
     if missing:
         print(f"aviso: credenciais referenciadas e não configuradas: {', '.join(missing)}")
+    without = [n.name for n in inv.nodes if n.credential is None]
+    if without:
+        print(
+            f"aviso: {len(without)} nó(s) sem credencial (só aparecem no mapa): "
+            + ", ".join(without[:10])
+        )
     names = {n.name for n in inv.nodes}
     for a in cat.actions:
         if a.targets is None:

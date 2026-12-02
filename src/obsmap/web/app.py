@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from obsmap.actions import Catalog, load_catalog
 from obsmap.audit import AuditLog
 from obsmap.config import Settings, load_settings
-from obsmap.credentials import load_credentials
+from obsmap.credentials import Credentials, load_credentials
 from obsmap.datasources import build_datasource
 from obsmap.datasources.base import Datasource
 from obsmap.db import Database
@@ -84,13 +84,26 @@ def build_state(
     users = UserStore(db)
     audit = AuditLog(settings.audit_path, db)
     inventory = load_inventory(settings.inventory_path)
-    catalog = load_catalog(settings.actions_path)
-    credentials = load_credentials(settings.credentials_path)
     host_keys = HostKeyStore(db)
-    if runners is None:
-        runners = {"linux": SSHRunner(host_keys), "windows": WinRMRunner()}
+    if settings.read_only:
+        # nada que execute é carregado: sem runbooks, sem credenciais, sem SSH/WinRM
+        catalog, credentials, runners = Catalog(actions=[]), Credentials(), {}
+    else:
+        catalog = load_catalog(settings.actions_path)
+        credentials = load_credentials(settings.credentials_path)
+        if runners is None:
+            runners = {"linux": SSHRunner(host_keys), "windows": WinRMRunner()}
     manager = ExecutionManager(
-        db, audit, users, inventory, catalog, credentials, settings.limits, runners, telemetry
+        db,
+        audit,
+        users,
+        inventory,
+        catalog,
+        credentials,
+        settings.limits,
+        runners,
+        telemetry,
+        read_only=settings.read_only,
     )
     ds = datasource if datasource is not None else build_datasource(settings)
     health = HealthService(
@@ -167,7 +180,9 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         obs = state.settings.observability
         state.manager.mark_interrupted()
         state.sessions.purge_expired()
-        state.audit.append("app.started", None, {"version": _version()})
+        state.audit.append(
+            "app.started", None, {"version": _version(), "read_only": state.settings.read_only}
+        )
         metrics_server = None
         if obs.metrics_port:
             from prometheus_client import start_http_server
@@ -184,7 +199,11 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
             state.notifier.start()
         log.info(
             "painel iniciado",
-            extra={"version": _version(), "datasource": state.health.view(set())["datasource"]},
+            extra={
+                "version": _version(),
+                "datasource": state.health.view(set())["datasource"],
+                "read_only": state.settings.read_only,
+            },
         )
         yield
         await state.health.stop()

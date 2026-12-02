@@ -11,6 +11,7 @@ from obsmap.security import totp
 from obsmap.security.sessions import COOKIE_NAME, DISPLAY, Session
 from obsmap.security.users import Role, User
 from obsmap.web.deps import AnySession, StateDep, client_ip
+from obsmap.web.state import AppState
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -43,7 +44,7 @@ def _set_cookie(response: Response, token: str, max_age: int | None = None) -> N
     )
 
 
-def _session_view(user: User, session: Session) -> dict[str, Any]:
+def _session_view(state: AppState, user: User, session: Session) -> dict[str, Any]:
     if user.role.requires_mfa and not session.mfa_ok:
         # sem TOTP: conta criada/resetada pela interface só cadastra pelo link de convite
         next_step = "totp" if user.totp_enabled else ("enroll" if user.self_enroll else "invite")
@@ -55,6 +56,7 @@ def _session_view(user: User, session: Session) -> dict[str, Any]:
         "csrf": session.csrf_token,
         "mfa_ok": session.mfa_ok,
         "next": next_step,
+        "read_only": state.settings.read_only,
     }
 
 
@@ -95,7 +97,7 @@ def login(body: LoginBody, request: Request, response: Response, state: StateDep
         state.audit.append("auth.login", username, {"ip": ip, "mfa": False, **extra})
     else:
         state.audit.append("auth.password_ok", username, {"ip": ip})
-    return _session_view(user, session)
+    return _session_view(state, user, session)
 
 
 def _verify_code(
@@ -122,7 +124,7 @@ def _complete_mfa(
     state.telemetry.logins.add(1, {"result": "success"})
     user = state.users.get(auth.user.id)
     assert user is not None
-    return _session_view(user, session)
+    return _session_view(state, user, session)
 
 
 @router.post("/totp")
@@ -165,7 +167,7 @@ def totp_confirm(
 
 @router.get("/me")
 def me(state: StateDep, auth: AnySession) -> dict[str, Any]:
-    return _session_view(auth.user, auth.session)
+    return _session_view(state, auth.user, auth.session)
 
 
 @router.post("/logout")

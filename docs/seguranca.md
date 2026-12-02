@@ -139,6 +139,19 @@ com o inventário em Python, resposta limitada, e só os nós dos grupos visíve
 consulta no máximo uma vez por minuto, quantas abas estiverem abertas, inclusive quando a
 fonte está fora (não martela um Prometheus com problema).
 
+## Modo só leitura
+
+`OBSMAP_READ_ONLY=true` é para o piloto numa empresa: o argumento para aprovar o teste é que
+o painel **não consegue** executar nada, não que a opção está escondida.
+
+- Na subida, catálogo de runbooks e credenciais não são lidos, e o gerenciador de execução é
+  montado sem executores (sem SSH, sem WinRM).
+- `submit` e `approve` recusam com 403 antes de qualquer validação, para qualquer papel.
+  Pedidos pendentes de antes da troca de modo não podem ser aprovados; ainda podem ser
+  recusados ou cancelados.
+- O modo vai na auditoria (`app.started`), no log de início e em `/api/auth/me` (selo na
+  interface).
+
 ## Estou vendo e manutenção
 
 Marcações de coordenação da equipe sobre um nó (`POST`/`DELETE /api/nodes/{nó}/ack` e

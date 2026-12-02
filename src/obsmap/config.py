@@ -182,6 +182,9 @@ class Settings:
     health_interval_s: int = 10
     observability: ObservabilitySettings = field(default_factory=ObservabilitySettings)
     notify: NotifySettings = field(default_factory=NotifySettings)
+    # Modo só leitura (piloto): runbooks, credenciais e executores nem são carregados, e o
+    # servidor recusa qualquer execução. Mapa, parede, "estou vendo" e manutenção funcionam.
+    read_only: bool = False
 
     @property
     def db_path(self) -> Path:
@@ -306,6 +309,7 @@ def load_settings() -> Settings:
             disk=_float("OBSMAP_WARN_DISK", 90.0),
         ),
         health_interval_s=_int("OBSMAP_HEALTH_INTERVAL", 10),
+        read_only=_bool("OBSMAP_READ_ONLY", False),
         observability=ObservabilitySettings(
             metrics_port=_int("OBSMAP_METRICS_PORT", 0),
             metrics_addr=os.environ.get("OBSMAP_METRICS_ADDR", "127.0.0.1"),

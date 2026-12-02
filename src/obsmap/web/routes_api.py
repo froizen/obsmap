@@ -44,7 +44,8 @@ def inventory(state: StateDep, auth: Viewer) -> dict[str, Any]:
         {
             **n.public_view(),
             "links": state.inventory.links_for(n),
-            "credential_ok": state.credentials.get(n.credential) is not None,
+            "credential_ok": n.credential is not None
+            and state.credentials.get(n.credential) is not None,
         }
         for n in state.inventory.nodes
         if n.group in groups

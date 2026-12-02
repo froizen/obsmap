@@ -112,6 +112,36 @@ Crie o primeiro admin pelo terminal (Docker:
 e entre pelo navegador. O MFA é cadastrado no primeiro login. As demais pessoas você convida
 pela aba **Usuários**: cada uma define a própria senha e MFA pelo link de convite.
 
+## Piloto só leitura
+
+Para começar numa empresa sem pedir acesso a servidor nenhum: com `OBSMAP_READ_ONLY=true`, o
+obsmap vira só o mapa, a parede da TV e a coordenação da equipe.
+
+**O que funciona:** mapa ao vivo, colmeia, parede, atalhos para Grafana/Zabbix, "estou vendo",
+janela de manutenção, usuários, MFA e auditoria.
+
+**O que fica desligado, no servidor (não só escondido na tela):**
+- runbooks e credenciais nem são lidos (os arquivos podem nem existir);
+- não há executor SSH nem WinRM: o painel não abre conexão com servidor nenhum;
+- pedir ou aprovar execução pela API dá 403, para qualquer papel, inclusive admin.
+
+**O que o piloto pede da empresa:**
+1. Um token de API do Zabbix **só leitura** (papel com `host.get`, `item.get` e
+   `trigger.get`; tutorial, parte C) ou a URL do Prometheus.
+2. Um lugar para rodar: uma VM Linux com Docker (Opção A) ou com Python (Opção B).
+3. Um nome DNS e certificado interno para a TV acessar por HTTPS.
+
+No inventário, `credential` é opcional: no piloto, basta nome, grupo, sistema, endereço e o
+label que liga ao Zabbix/Prometheus. `obsmap check-config` confirma o modo:
+
+```
+modo só leitura: execução desligada (runbooks e credenciais não são carregados)
+```
+
+O início do painel fica na auditoria com `"read_only": true`, e a interface mostra o selo
+**só leitura** no topo. Para ligar a execução depois, basta tirar a variável, configurar
+runbooks e credenciais e reiniciar.
+
 ## TV do NOC (parede)
 
 A **parede** é o mapa em tela cheia para a TV da sala de operação: só leitura, com o que

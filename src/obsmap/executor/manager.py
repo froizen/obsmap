@@ -30,6 +30,9 @@ Verifier = Callable[
 ]
 
 
+READ_ONLY_MSG = "painel em modo só leitura: execução desligada (OBSMAP_READ_ONLY)"
+
+
 class ExecError(Exception):
     """Erro de regra de negócio, com status HTTP sugerido."""
 
@@ -59,6 +62,7 @@ class ExecutionManager:
         limits: Limits,
         runners: Mapping[str, Runner],
         telemetry: Telemetry | None = None,
+        read_only: bool = False,
     ) -> None:
         self.db = db
         self.audit = audit
@@ -68,6 +72,7 @@ class ExecutionManager:
         self.credentials = credentials
         self.limits = limits
         self.runners = runners
+        self.read_only = read_only
         self.telemetry = telemetry or Telemetry()
         # Ligado depois de montar o HealthService (ver web/app.py). Sem ele, runbooks com
         # `verify` terminam com verificação "unavailable".
@@ -124,6 +129,8 @@ class ExecutionManager:
     def submit(
         self, user: User, action_id: str, targets: list[str], params: dict[str, Any]
     ) -> dict[str, Any]:
+        if self.read_only:
+            raise ExecError(403, READ_ONLY_MSG)
         prep = self._prepare(user, action_id, targets, params)
         status = "pending_approval" if prep.action.needs_approval else "running"
         if status == "running":
@@ -160,6 +167,8 @@ class ExecutionManager:
         return self.get(user, run_id)
 
     def approve(self, approver: User, run_id: str) -> dict[str, Any]:
+        if self.read_only:  # pedido feito antes de ligar o modo só leitura: não roda mais
+            raise ExecError(403, READ_ONLY_MSG)
         row = self._row(run_id)
         if row["status"] != "pending_approval":
             raise ExecError(409, "execução não está aguardando aprovação")
@@ -237,7 +246,7 @@ class ExecutionManager:
 
     async def _execute(self, run_id: str, requester: User, prep: Prepared) -> None:
         async def one(node: Node) -> TargetResult:
-            cred = self.credentials.get(node.credential)
+            cred = self.credentials.get(node.credential) if node.credential else None
             if cred is None:
                 return TargetResult(node.name, "error", error="credencial não configurada")
             runner = self.runners.get(node.os)

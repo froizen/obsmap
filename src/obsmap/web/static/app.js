@@ -217,6 +217,7 @@ function applySession(me) {
   state.me = me;
   state.csrf = me?.csrf || "";
   $("#whoami").hidden = !me?.username || me.next;
+  $("#ro-badge").hidden = !me?.read_only || Boolean(me.next);
   if (me) {
     $("#who-name").textContent = me.username;
     $("#who-role").textContent = me.role;
@@ -1554,7 +1555,11 @@ function renderPanel() {
   const available = state.actions.filter((a) => actionAllows(a, node));
   if (available.length === 0) {
     form.hidden = true;
-    $("#panel-noactions").hidden = state.me.role === "reader";
+    const noactions = $("#panel-noactions");
+    noactions.textContent = state.me.read_only
+      ? "Painel em modo só leitura: execução desligada no servidor."
+      : "Nenhuma ação disponível para você neste nó.";
+    noactions.hidden = state.me.role === "reader" && !state.me.read_only;
     return;
   }
   const select = $("#run-action");

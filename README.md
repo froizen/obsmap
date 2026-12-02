@@ -173,6 +173,7 @@ o arquivo. Exemplo comentado: `examples/obsmap.env.local`.
 | `OBSMAP_INVENTORY` / `OBSMAP_ACTIONS` | `examples/*.yaml` | inventário e catálogo |
 | `OBSMAP_CREDENTIALS` | `$OBSMAP_DATA_DIR/credentials.yaml` | onde estão as chaves |
 | `OBSMAP_PUBLIC_URL` | `http://localhost:8000` | fora de localhost precisa ser `https://` |
+| `OBSMAP_READ_ONLY` | `false` | modo só leitura: sem runbooks, sem credenciais, sem execução ([piloto](docs/producao.md#piloto-só-leitura)) |
 | `OBSMAP_BEHIND_PROXY` / `OBSMAP_FORWARDED_ALLOW_IPS` | `false` / `127.0.0.1` | proxy TLS na frente |
 | `OBSMAP_PROMETHEUS_URL` | vazio (sem saúde) | ex.: `http://prometheus:9090` |
 | `OBSMAP_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` / `_VERIFY_TLS` | - / - / `true` | autenticação e TLS do Prometheus |

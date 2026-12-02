@@ -93,7 +93,7 @@ class Node(_Strict):
     os: Literal["linux", "windows"]
     address: Annotated[str, StringConstraints(min_length=1, max_length=253)]
     port: int | None = Field(default=None, ge=1, le=65535)
-    credential: Name
+    credential: Name | None = None  # sem credencial: o nó aparece no mapa, mas não executa
     description: str = ""
     kind: Kind = "server"
     distro: Distro | None = None  # ex.: ubuntu, debian, rocky, windows-server

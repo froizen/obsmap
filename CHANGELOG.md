@@ -15,6 +15,13 @@ entre versões menores, e ficam marcadas aqui.
   e do destaque da parede, e volta sozinho no fim. O painel do nó continua mostrando o que a
   fonte de dados diz.
 - Tudo auditado (`node.ack`, `node.maintenance_started`...), inclusive os fins automáticos.
+
+### Segurança
+- **Modo só leitura** (`OBSMAP_READ_ONLY=true`), para pilotos: runbooks, credenciais e
+  executores SSH/WinRM nem são carregados, e o servidor recusa pedir ou aprovar execução
+  (403, inclusive para admin). Selo "só leitura" na interface e registro na auditoria. Guia
+  em [docs/producao.md](https://github.com/froizen/obsmap/blob/main/docs/producao.md#piloto-só-leitura).
+- `credential` passou a ser opcional no inventário: o nó aparece no mapa e não executa.
 - Atalhos no painel do nó (`links:` no inventário): Grafana, Zabbix, wiki ou o que for, com
   a URL montada por nó no servidor (`{name}`, `{group}`, `{labels.<chave>}`), só http(s).
   O botão leva o símbolo da ferramenta (Grafana, Zabbix, Prometheus), na cor do painel.
