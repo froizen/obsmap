@@ -26,6 +26,15 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 - A verificação pós-execução usa a mesma fonte de dados e as mesmas consultas fixas do mapa.
   Ela não aceita PromQL do runbook nem do navegador. O resultado (incluindo "não normalizou")
   é gravado na execução e na auditoria (`run.verified`).
+- **Comando visível.** Antes de confirmar, o painel mostra o comando exato que vai rodar,
+  pedido a `POST /api/runs/preview`. A prévia passa pelas mesmas validações de `POST /api/runs`
+  (alvo no inventário, permissão, parâmetros tipados), mas não cria nada. O navegador nunca
+  monta nem envia comando: só o id do runbook, o nome do nó e os parâmetros. O comando fica
+  gravado na execução **mascarado** (mesmas regras da auditoria), e é o que a tela mostra.
+- **Quem acompanha uma execução.** Vê tudo, inclusive a saída, quem poderia executar aquele
+  runbook em todos os alvos, além de quem pediu e dos admins. Leitor dos grupos dos alvos vê
+  comando, status, exit code, duração e quem pediu e aprovou, mas **não a saída** (stdout,
+  stderr, erro): ela pode ter dado sensível. Os parâmetros também passam pelo mascaramento.
 
 ## Fonte de dados (Prometheus)
 

@@ -224,6 +224,66 @@ async def test_visibilidade(env: dict[str, Any]) -> None:
     assert mgr.list(env["op_db"]) == []
 
 
+async def test_leitor_acompanha_sem_ver_a_saida(env: dict[str, Any]) -> None:
+    """Opção "c": leitor do grupo vê comando, status e quem rodou; a saída, não."""
+    mgr: ExecutionManager = env["mgr"]
+    run = mgr.submit(env["op"], "uptime", ["web-01"], {})
+    await mgr.wait(run["id"])
+
+    full = mgr.get(env["op"], run["id"])
+    assert full["output_visible"] is True and full["command"] == "uptime"
+    assert full["results"][0]["stdout"] == "saida secreta"
+
+    summary = mgr.get(env["leitor"], run["id"])
+    assert summary["output_visible"] is False
+    assert summary["command"] == "uptime" and summary["requester"] == "op"
+    assert summary["results"] == [
+        {"node": "web-01", "status": "ok", "exit_code": 0, "duration_ms": 0}
+    ]
+    assert "saida secreta" not in json.dumps(mgr.list(env["leitor"]))
+
+    # operador do grupo sem permissão nesse runbook também só acompanha
+    assert mgr.get(env["op2"], run["id"])["output_visible"] is False
+
+
+async def test_leitor_de_outro_grupo_nao_ve(env: dict[str, Any], db: Database) -> None:
+    mgr: ExecutionManager = env["mgr"]
+    leitor_db = UserStore(db).create("leitordb", SENHA, Role.READER, ["db"], [])
+    run = mgr.submit(env["op"], "uptime", ["web-01"], {})
+    await mgr.wait(run["id"])
+    with pytest.raises(ExecError) as exc:
+        mgr.get(leitor_db, run["id"])
+    assert exc.value.status == 404
+    assert mgr.list(leitor_db) == []
+
+
+async def test_comando_guardado_mascarado(env: dict[str, Any]) -> None:
+    mgr: ExecutionManager = env["mgr"]
+    run = mgr.submit(env["op"], "echo", ["web-01"], {"msg": "token=abc123secreto"})
+    await mgr.wait(run["id"])
+    assert env["runner"].calls[-1][1] == "echo token=abc123secreto"  # roda o comando real
+    view = mgr.get(env["admin"], run["id"])
+    assert "abc123secreto" not in view["command"] and view["command"].startswith("echo token=")
+    assert "abc123secreto" not in json.dumps(view["params"])
+
+
+def test_previa_valida_igual_ao_submit_e_nao_roda(env: dict[str, Any]) -> None:
+    mgr: ExecutionManager = env["mgr"]
+    p = mgr.preview(env["op"], "restart", ["web-01"], {"svc": "nginx"})
+    assert p["command"] == "systemctl restart nginx"
+    assert p["risk"] == "high" and p["targets"] == ["web-01"]
+    assert env["runner"].calls == [] and mgr.list(env["admin"]) == []  # nada criado
+    for user, action, targets, params, status in [
+        ("op", "restart", ["web-01"], {"svc": "apache"}, 400),  # fora do enum
+        ("op", "uptime", ["db-01"], {}, 403),  # grupo sem permissão
+        ("op", "uptime", ["10.0.0.1"], {}, 404),  # fora do inventário
+        ("leitor", "uptime", ["web-01"], {}, 403),
+    ]:
+        with pytest.raises(ExecError) as exc:
+            mgr.preview(env[user], action, targets, params)
+        assert exc.value.status == status
+
+
 def test_interrompidas_no_boot(env: dict[str, Any]) -> None:
     db: Database = env["db"]
     db.execute(

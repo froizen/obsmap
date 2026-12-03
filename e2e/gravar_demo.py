@@ -216,7 +216,11 @@ def scenes(page: Any, operator_page: Any) -> None:
         "4 · Confirmação",
         "o servidor valida alvo, permissão e risco; nenhuma senha passa pelo navegador",
     )
-    page.wait_for_timeout(4500)
+    page.wait_for_timeout(4000)
+    command = dialog.locator(".cmd pre")
+    expect(command).not_to_have_text(re.compile("montando"), timeout=10_000)
+    caption(page, "O comando exato aparece antes de rodar", "montado no servidor pelo runbook")
+    point(page, command, 4000)
     confirm_ack = page.locator("#confirm-ack")
     if confirm_ack.is_visible():
         click(page, confirm_ack)

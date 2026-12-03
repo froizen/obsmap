@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS runs (
     created_at    REAL NOT NULL,
     finished_at   REAL,
     results_json  TEXT,
-    verify_json   TEXT
+    verify_json   TEXT,
+    command       TEXT          -- comando montado, com segredos mascarados
 );
 CREATE INDEX IF NOT EXISTS runs_created ON runs(created_at);
 
@@ -139,6 +140,8 @@ class Database:
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(runs)")}
         if "verify_json" not in cols:  # etapa 3: verificação pós-runbook
             self._conn.execute("ALTER TABLE runs ADD COLUMN verify_json TEXT")
+        if "command" not in cols:  # comando visível na tela (v0.4)
+            self._conn.execute("ALTER TABLE runs ADD COLUMN command TEXT")
         user_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(users)")}
         if "self_enroll" not in user_cols:  # convites de uso único
             self._conn.execute(

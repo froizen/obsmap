@@ -1408,6 +1408,25 @@ function renderSuggest(node) {
   );
 }
 
+// Comando exato que vai rodar, montado no servidor (o navegador nunca monta nem envia comando).
+function commandBlock(text, label = "Comando") {
+  return el("div", { class: "cmd" }, el("div", { class: "cmd-label" }, icon("vm"), label), el("pre", {}, text));
+}
+
+let previewSeq = 0;
+async function showPreview(box, node, action, params) {
+  const seq = ++previewSeq;
+  box.replaceChildren(commandBlock("montando o comando no servidor…", "Comando que vai rodar"));
+  try {
+    const p = await api("/api/runs/preview", { method: "POST", body: { action: action.id, targets: [node.name], params } });
+    if (seq !== previewSeq) return; // resposta velha (parâmetro mudou no meio)
+    box.replaceChildren(commandBlock(p.command, "Comando que vai rodar"));
+  } catch (e) {
+    if (seq !== previewSeq) return;
+    box.replaceChildren(el("p", { class: "risk risk-medium" }, icon("alert"), el("span", {}, e.message)));
+  }
+}
+
 function quickRun(node, action) {
   if (Object.keys(action.params).length) {
     // com parâmetros: usa o formulário completo, já com o runbook escolhido
@@ -1433,6 +1452,9 @@ function openConfirm(node, action) {
   const parts = [];
   if (action.description) parts.push(el("p", {}, action.description));
   parts.push(el("dl", { class: "details" }, rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])));
+  const preview = el("div", { class: "cmd-preview" });
+  parts.push(preview);
+  showPreview(preview, node, action, {});
   if (node.credential_ok === false) {
     parts.push(el("p", { class: "risk risk-medium" }, icon("lock"), el("span", {}, "Este nó não tem credencial configurada: a execução vai falhar.")));
   }
@@ -1625,9 +1647,37 @@ function renderActionFields() {
   risk.className = `risk risk-${action.risk}`;
   $("#run-confirm-wrap").hidden = !risky;
   $("#run-confirm").checked = false;
+  updateRunPreview();
+}
+
+function formParams(action) {
+  const form = $("#form-run");
+  const params = {};
+  for (const [name, spec] of Object.entries(action.params)) {
+    const raw = form.elements[name].value;
+    params[name] = spec.type === "int" ? Number.parseInt(raw, 10) : raw;
+  }
+  return params;
+}
+
+let previewTimer = null;
+function updateRunPreview() {
+  clearTimeout(previewTimer);
+  const box = $("#run-preview");
+  const action = currentAction();
+  const node = selectedNode();
+  if (!action || !node) return box.replaceChildren();
+  const params = formParams(action);
+  const missing = Object.entries(params).some(([, v]) => v === "" || Number.isNaN(v));
+  if (missing) {
+    previewSeq++;
+    return box.replaceChildren(el("p", { class: "muted" }, "Preencha os parâmetros para ver o comando que vai rodar."));
+  }
+  previewTimer = setTimeout(() => showPreview(box, node, action, params), 350);
 }
 
 $("#run-action").addEventListener("change", renderActionFields);
+$("#run-params").addEventListener("input", updateRunPreview);
 
 $("#form-run").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -1638,12 +1688,7 @@ $("#form-run").addEventListener("submit", async (ev) => {
     flash("Confirme que entende o impacto da ação.", "warn");
     return;
   }
-  const params = {};
-  for (const [name, spec] of Object.entries(action.params)) {
-    const raw = ev.target.elements[name].value;
-    params[name] = spec.type === "int" ? Number.parseInt(raw, 10) : raw;
-  }
-  if (await submitRun(node, action, params)) $("#run-confirm").checked = false;
+  if (await submitRun(node, action, formParams(action))) $("#run-confirm").checked = false;
 });
 
 // ---------- execuções ----------
@@ -1798,6 +1843,17 @@ async function openRun(id) {
   }
   if (Object.keys(run.params).length) {
     parts.push(el("p", {}, "Parâmetros: ", el("code", {}, JSON.stringify(run.params))));
+  }
+  if (run.command) parts.push(commandBlock(run.command));
+  if (!run.output_visible) {
+    parts.push(
+      el(
+        "p",
+        { class: "muted" },
+        icon("lock"),
+        " Você acompanha o comando e o resultado; a saída fica visível só para quem pode executar este runbook nestes nós.",
+      ),
+    );
   }
   for (const r of run.results) {
     const ok = r.status === "succeeded" || r.exit_code === 0;

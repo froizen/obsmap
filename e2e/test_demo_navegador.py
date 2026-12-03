@@ -39,6 +39,10 @@ def test_alerta_runbook_e_volta_a_verde(page: Any) -> None:
     dialog = page.locator("#dlg-confirm")
     expect(dialog).to_be_visible()
     expect(dialog).to_contain_text("web-02")
+    # o comando exato, montado no servidor, aparece antes de confirmar
+    expect(dialog.locator(".cmd pre")).to_have_text(
+        "demo-svc restart node_exporter && demo-svc status node_exporter", timeout=10_000
+    )
     ack = page.locator("#confirm-ack")
     if ack.is_visible():
         ack.check()

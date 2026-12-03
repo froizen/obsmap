@@ -245,6 +245,31 @@ def test_executar_acao(client: TestClient, state: AppState) -> None:
     assert extra.status_code == 422  # campo desconhecido recusado
 
 
+def test_previa_do_comando_e_leitor_acompanha(client: TestClient, state: AppState) -> None:
+    otp = _mfa_user(state, "op", Role.OPERATOR, groups=["web"], actions=["uptime"])
+    h = {"X-CSRF-Token": _login(client, "op", otp)}
+    body = {"action": "uptime", "targets": ["web-01"]}
+    assert client.post("/api/runs/preview", json=body).status_code == 403  # sem CSRF
+    r = client.post("/api/runs/preview", json=body, headers=h)
+    assert r.status_code == 200 and r.json()["command"] == "uptime"
+    bad = client.post("/api/runs/preview", json={**body, "targets": ["db-01"]}, headers=h)
+    assert bad.status_code == 403
+    assert client.get("/api/runs").json() == []  # a prévia não cria execução
+    run_id = client.post("/api/runs", json=body, headers=h).json()["id"]
+    for _ in range(50):
+        if client.get(f"/api/runs/{run_id}").json()["status"] != "running":
+            break
+        time.sleep(0.02)
+    client.post("/api/auth/logout", headers=h)
+
+    state.users.create("leitor", SENHA, Role.READER, groups=["web"])
+    h = {"X-CSRF-Token": _login(client, "leitor")}
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["command"] == "uptime" and run["requester"] == "op"
+    assert run["output_visible"] is False and "stdout" not in run["results"][0]
+    assert client.post("/api/runs/preview", json=body, headers=h).status_code == 403
+
+
 def test_leitor_nao_executa_nem_ve_auditoria(client: TestClient, state: AppState) -> None:
     state.users.create("leitor", SENHA, Role.READER, groups=["*"], actions=["*"])
     csrf = _login(client, "leitor")

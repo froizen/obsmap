@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from obsmap.actions import Action, Catalog, ParamError
-from obsmap.audit import AuditLog
+from obsmap.audit import AuditLog, mask_data, mask_secrets
 from obsmap.config import Limits
 from obsmap.credentials import Credentials
 from obsmap.db import Database
@@ -126,6 +126,22 @@ class ExecutionManager:
 
     # --- ciclo de vida ----------------------------------------------------------
 
+    def preview(
+        self, user: User, action_id: str, targets: list[str], params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """O que `submit` rodaria, sem rodar: mesmas validações, comando mascarado."""
+        if self.read_only:
+            raise ExecError(403, READ_ONLY_MSG)
+        prep = self._prepare(user, action_id, targets, params)
+        return {
+            "action": prep.action.id,
+            "targets": [n.name for n in prep.nodes],
+            "command": mask_secrets(prep.command),
+            "risk": prep.action.risk,
+            "needs_approval": prep.action.needs_approval,
+            "timeout_s": prep.timeout_s,
+        }
+
     def submit(
         self, user: User, action_id: str, targets: list[str], params: dict[str, Any]
     ) -> dict[str, Any]:
@@ -138,7 +154,7 @@ class ExecutionManager:
         run_id = uuid.uuid4().hex
         self.db.execute(
             "INSERT INTO runs (id, requester_id, action_id, params_json, targets_json, status, "
-            "created_at) VALUES (?,?,?,?,?,?,?)",
+            "created_at, command) VALUES (?,?,?,?,?,?,?,?)",
             (
                 run_id,
                 user.id,
@@ -147,6 +163,7 @@ class ExecutionManager:
                 json.dumps(targets),
                 status,
                 time.time(),
+                mask_secrets(prep.command),
             ),
         )
         self.audit.append(
@@ -415,34 +432,53 @@ class ExecutionManager:
             raise ExecError(404, "execução não encontrada")
         return row
 
-    def _can_see(self, user: User, row: Any) -> bool:
-        if user.role is Role.ADMIN or row["requester_id"] == user.id:
-            return True
-        groups = {n.group for t in json.loads(row["targets_json"]) if (n := self.inventory.get(t))}
-        return bool(groups) and all(user.can_execute(g, row["action_id"]) for g in groups)
+    def _access(self, user: User, row: Any) -> str | None:
+        """ "full" (com a saída), "summary" (sem a saída) ou None (não vê).
 
-    def _view(self, row: Any) -> dict[str, Any]:
+        Vê tudo quem poderia executar o runbook em todos os alvos (e admin, e quem pediu).
+        Leitor dos grupos dos alvos acompanha comando, status e quem rodou, mas não a saída:
+        ela pode ter dado sensível (IPs, usuários, trechos de configuração).
+        """
+        if user.role is Role.ADMIN or row["requester_id"] == user.id:
+            return "full"
+        groups = {n.group for t in json.loads(row["targets_json"]) if (n := self.inventory.get(t))}
+        if not groups:
+            return None
+        if all(user.can_execute(g, row["action_id"]) for g in groups):
+            return "full"
+        if user.role.level >= Role.READER.level and all(user.can_view_group(g) for g in groups):
+            return "summary"
+        return None
+
+    def _view(self, row: Any, access: str = "full") -> dict[str, Any]:
+        results = json.loads(row["results_json"]) if row["results_json"] else []
+        if access != "full":
+            keep = ("node", "status", "exit_code", "duration_ms")
+            results = [{k: r.get(k) for k in keep} for r in results]
         requester = self.users.get(int(row["requester_id"]))
         approver = self.users.get(int(row["approver_id"])) if row["approver_id"] else None
         return {
             "id": row["id"],
             "action": row["action_id"],
-            "params": json.loads(row["params_json"]),
+            "params": mask_data(json.loads(row["params_json"])),
+            "command": row["command"],
             "targets": json.loads(row["targets_json"]),
             "status": row["status"],
             "requester": requester.username if requester else None,
             "approver": approver.username if approver else None,
             "created_at": row["created_at"],
             "finished_at": row["finished_at"],
-            "results": json.loads(row["results_json"]) if row["results_json"] else [],
+            "results": results,
+            "output_visible": access == "full",
             "verification": json.loads(row["verify_json"]) if row["verify_json"] else None,
         }
 
     def get(self, user: User, run_id: str) -> dict[str, Any]:
         row = self._row(run_id)
-        if not self._can_see(user, row):
+        access = self._access(user, row)
+        if access is None:
             raise ExecError(404, "execução não encontrada")
-        return self._view(row)
+        return self._view(row, access)
 
     def list(
         self, user: User, limit: int = 50, before: float | None = None
@@ -458,8 +494,8 @@ class ExecutionManager:
             if not rows:
                 break
             for r in rows:
-                if self._can_see(user, r):
-                    out.append(self._view(r))
+                if (access := self._access(user, r)) is not None:
+                    out.append(self._view(r, access))
                     if len(out) >= limit:
                         break
             cursor = rows[-1]["created_at"]

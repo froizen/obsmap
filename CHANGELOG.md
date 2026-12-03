@@ -4,6 +4,19 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
+## [Unreleased]
+
+### Execuções
+- O comando exato que vai rodar aparece **antes** de confirmar (no diálogo e, para runbooks com
+  parâmetros, ao vivo abaixo do formulário), montado no servidor pela nova
+  `POST /api/runs/preview`. Também aparece nos detalhes da execução, mascarado.
+- Leitores dos grupos dos alvos passam a acompanhar as execuções (comando, status, quem pediu e
+  aprovou), **sem a saída**, que continua só para quem pode executar o runbook.
+- Atalho "Logs" (Grafana Explore + Loki) no inventário de exemplo, com receita no tutorial.
+
+### Demo
+- Workflow manual **Vídeo da demo**: grava o fluxo real com legendas (`e2e/gravar_demo.py`).
+
 ## [0.3.0] - 2026-12-02
 
 Pronto para um piloto numa empresa sem pedir acesso a servidor: o modo **só leitura** desliga

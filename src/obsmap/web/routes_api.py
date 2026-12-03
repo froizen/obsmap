@@ -186,6 +186,15 @@ async def create_run(body: RunBody, state: StateDep, auth: Operator) -> dict[str
         raise _http(exc) from None
 
 
+@router.post("/runs/preview")
+def preview_run(body: RunBody, state: StateDep, auth: Operator) -> dict[str, Any]:
+    """Comando que `POST /runs` rodaria, montado no servidor (para mostrar antes de confirmar)."""
+    try:
+        return state.manager.preview(auth.user, body.action, body.targets, dict(body.params))
+    except ExecError as exc:
+        raise _http(exc) from None
+
+
 @router.get("/runs")
 def list_runs(
     state: StateDep,
