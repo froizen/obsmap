@@ -4,7 +4,26 @@ Objetivo: mostrar o fluxo inteiro, **alerta → nó vermelho → runbook → nó
 claro por que dá para confiar no painel (permissão, aprovação, auditoria). Tudo roda na
 [demo com Docker Compose](tutorial.md#b-demo-com-docker-compose), com SSH e métricas reais.
 
-## Antes de gravar
+## Gravação automática (CI)
+
+Sem gravar nada à mão: no GitHub, **Actions → Vídeo da demo → Run workflow** (escolha o tema).
+O workflow sobe a demo Docker, roda [`e2e/gravar_demo.py`](../e2e/gravar_demo.py) e publica o
+artefato **obsmap-demo-video** (`.webm` e `.mp4`, 1440×900, uns 2,5 minutos, guardado por 30 dias).
+
+- O fluxo é real: o coletor do web-02 é parado no container, o runbook roda por SSH e o verde
+  vem do Prometheus. A espera do alerta aparece em tempo real, com legenda.
+- Cenas: mapa e colmeia, incidente, "Estou vendo", alerta com runbook sugerido, confirmação,
+  execução e verificação, pedido de risco alto de um operador rejeitado pelo admin, auditoria.
+- Cada passo tem legenda na tela (vídeo para assistir sem som) e um cursor desenhado, porque a
+  gravação do navegador não mostra o cursor de verdade.
+- Login e cadastro do MFA acontecem fora da gravação: o segredo TOTP não aparece no vídeo.
+- Para narrar, grave a voz por cima do `.mp4`. Para a versão curta, corte as cenas no editor.
+
+Para gravar contra a demo local, com as mesmas variáveis dos testes e2e:
+`cd e2e && OBSMAP_E2E_URL=https://localhost:8443 OBSMAP_E2E_USER=... OBSMAP_E2E_PASSWORD=... python gravar_demo.py`
+(o usuário precisa ser um admin ainda sem MFA, como nos testes).
+
+## Antes de gravar à mão
 
 1. Suba a demo do zero e crie as contas:
 

@@ -1,0 +1,85 @@
+name: Vídeo da demo
+
+# Manual (Actions > Vídeo da demo > Run workflow). Sobe a demo Docker, grava o fluxo
+# alerta -> vermelho -> runbook -> verde com legendas (e2e/gravar_demo.py) e publica o
+# vídeo em .webm e .mp4 como artefato.
+on:
+  workflow_dispatch:
+    inputs:
+      theme:
+        description: Tema da interface
+        type: choice
+        options: [dark, light]
+        default: dark
+
+permissions:
+  contents: read
+
+jobs:
+  gravar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sobe a demo
+        working-directory: deploy/demo
+        run: |
+          docker compose up -d --build --wait --wait-timeout 180
+          curl -sk --fail https://localhost:8443/healthz
+          # espera os 3 nós coletados, para o vídeo começar com tudo verde
+          for i in $(seq 1 30); do
+            n=$(curl -s 'http://127.0.0.1:9090/api/v1/query?query=sum(up%7Bjob%3D%22node%22%7D)' | python3 -c 'import sys,json; r=json.load(sys.stdin)["data"]["result"]; print(r[0]["value"][1] if r else 0)')
+            [ "$n" = "3" ] && break; sleep 2
+          done
+          test "$n" = "3"
+          # TOFU das chaves de host fora do vídeo: a primeira execução não tem atraso
+          docker compose exec -T painel python - < check_ssh.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Playwright e ffmpeg
+        run: |
+          pip install -r requirements-e2e.txt
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Grava
+        env:
+          OBSMAP_DEMO_THEME: ${{ inputs.theme }}
+          OBSMAP_DEMO_OUT: demo-video
+        run: |
+          # admin descartável: senha aleatória, mascarada no log; o MFA é cadastrado fora do vídeo
+          pw="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$pw"
+          printf '%s\n%s\n' "$pw" "$pw" | (cd deploy/demo && docker compose exec -T painel obsmap create-user admin --role admin --groups '*' --actions '*')
+          export OBSMAP_E2E_URL=https://localhost:8443 OBSMAP_E2E_USER=admin OBSMAP_E2E_PASSWORD="$pw"
+          cd e2e && python gravar_demo.py
+      - name: Converte para mp4
+        if: always()
+        working-directory: e2e/demo-video
+        run: |
+          for f in *.webm; do
+            [ -e "$f" ] || continue
+            ffmpeg -loglevel error -y -i "$f" -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart "${f%.webm}.mp4"
+          done
+          ls -la
+      - name: Auditoria íntegra depois da gravação
+        working-directory: deploy/demo
+        run: docker compose exec -T painel obsmap verify-audit
+      - name: Publica o vídeo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsmap-demo-video
+          path: |
+            e2e/demo-video/*.webm
+            e2e/demo-video/*.mp4
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Logs em caso de falha
+        if: failure()
+        working-directory: deploy/demo
+        run: docker compose logs --no-color
+      - name: Derruba
+        if: always()
+        working-directory: deploy/demo
+        run: docker compose down -v

@@ -29,7 +29,8 @@ Para ver o fluxo rodando de verdade: [demo com Docker Compose](docs/tutorial.md#
 (nós Alpine com SSH e `node_exporter` reais). Com um arquivo a mais, a demo sobe também um
 [Zabbix completo](docs/tutorial.md#demo-com-zabbix-prometheus--zabbix-juntos), com agente nos nós
 e o painel lendo as duas fontes. O roteiro do vídeo de 2 minutos está em
-[docs/roteiro-video.md](docs/roteiro-video.md).
+[docs/roteiro-video.md](docs/roteiro-video.md), e o workflow manual **Vídeo da demo** grava esse
+fluxo no CI, com legendas, a partir da demo real (`e2e/gravar_demo.py`).
 
 ## Por que segurança é o centro do projeto
 
