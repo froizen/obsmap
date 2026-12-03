@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pyotp
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
 from conftest import DEMO_DIR, URL, compose
@@ -91,9 +92,19 @@ def caption(page: Any, title: str, sub: str = "", hold_ms: int = 0) -> None:
 
 
 def point(page: Any, target: Any, pause_ms: int = 400) -> None:
-    """Leva o cursor até o elemento, devagar (o vídeo não mostra o cursor de verdade)."""
-    target.scroll_into_view_if_needed()
-    box = target.bounding_box()
+    """Leva o cursor até o elemento, devagar (o vídeo não mostra o cursor de verdade).
+
+    Listas que chegam ao vivo (execuções, auditoria) são redesenhadas a cada atualização: se
+    o elemento for trocado no meio do caminho, tenta de novo com o novo.
+    """
+    box = None
+    for _ in range(6):
+        try:
+            target.scroll_into_view_if_needed(timeout=5_000)
+            box = target.bounding_box(timeout=5_000)
+            break
+        except PlaywrightError:
+            page.wait_for_timeout(300)
     if box:
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=30)
     page.wait_for_timeout(pause_ms)
