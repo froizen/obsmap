@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pyotp
 import pytest
@@ -112,7 +114,17 @@ def test_login_leitor_e_flags_do_cookie(client: TestClient, state: AppState) -> 
     assert all("credential" not in n for n in inv["nodes"])
     assert all(n["credential_ok"] is True for n in inv["nodes"])  # linux-padrao configurada
     links = {n["name"]: [link["name"] for link in n["links"]] for n in inv["nodes"]}
-    assert links["web-01"] == ["Grafana", "Zabbix", "Prometheus"]  # "Procedimento" é só do db
+    assert links["web-01"] == ["Grafana", "Logs", "Zabbix", "Prometheus"]  # "Procedimento": db
+    logs = next(
+        lk
+        for n in inv["nodes"]
+        if n["name"] == "web-01"
+        for lk in n["links"]
+        if lk["name"] == "Logs"
+    )
+    assert logs["icon"] == "grafana"
+    panes = json.loads(parse_qs(urlsplit(logs["url"]).query)["panes"][0])
+    assert panes["a"]["queries"][0]["expr"] == '{host="web-01"}'  # JSON válido, nó certo
 
 
 def test_inventario_traz_atalhos_prontos(client: TestClient, state: AppState) -> None:

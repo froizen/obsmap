@@ -452,6 +452,25 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
      O botão leva o símbolo do Grafana, do Zabbix ou do Prometheus quando o nome ou o
      endereço do atalho cita a ferramenta; para escolher, use `icon:` (`grafana`, `zabbix`,
      `prometheus` ou `link`).
+
+     **Logs do nó (Grafana Explore + Loki).** O Explore recebe a consulta como JSON no
+     parâmetro `panes`, e as chaves `{ }` dele precisam ir codificadas (`%7B`, `%7D`), porque
+     na URL do atalho chave é placeholder. Para gerar a URL com o uid da sua fonte Loki e o
+     label que o seu coletor usa (aqui, `host` igual ao nome do nó):
+
+     ```bash
+     python -c "
+     import json, urllib.parse as u
+     panes = {'a': {'datasource': 'UID_DO_LOKI', 'range': {'from': 'now-1h', 'to': 'now'},
+              'queries': [{'refId': 'A', 'expr': '{host=\"NO\"}'}]}}
+     q = u.quote(json.dumps(panes, separators=(',', ':')), safe='')
+     print('https://grafana.interno/explore?schemaVersion=1&orgId=1&panes=' + q.replace('NO', '{name}'))
+     "
+     ```
+
+     Cole o resultado como `url:` de um atalho `name: Logs` (o exemplo em
+     `examples/inventory.yaml` já vem montado). O painel não lê nem guarda log: o botão só
+     abre o Grafana, com o login e as permissões do próprio Grafana.
 2. **Fontes de dados**: Prometheus, Zabbix ou os dois (mesclados por nó, como em A8).
    - **Prometheus:** `OBSMAP_PROMETHEUS_URL=https://prometheus.interno:9090`. Se ele exige token,
      use `OBSMAP_PROMETHEUS_TOKEN_FILE` (só enviado por https). Para uma CA interna,
