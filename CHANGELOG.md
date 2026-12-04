@@ -4,7 +4,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-03
+
+Transparência nas execuções: todo mundo vê **o que** vai rodar antes de rodar, e quem
+acompanha o nó vê o que rodou, sem expor a saída para quem não pode executar. E um vídeo da
+demo gravado sozinho no CI, para mostrar o produto sem montar ambiente.
 
 ### Execuções
 - O comando exato que vai rodar aparece **antes** de confirmar (no diálogo e, para runbooks com
@@ -171,6 +175,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.4.0]: https://github.com/froizen/obsmap/releases/tag/v0.4.0
 [0.3.0]: https://github.com/froizen/obsmap/releases/tag/v0.3.0
 [0.2.0]: https://github.com/froizen/obsmap/releases/tag/v0.2.0
 [0.1.0]: https://github.com/froizen/obsmap/releases/tag/v0.1.0
