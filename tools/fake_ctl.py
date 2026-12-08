@@ -7,6 +7,8 @@
     python tools/fake_ctl.py zabbix disk app-01 95      # disco cheio
     python tools/fake_ctl.py ambos reset                # tudo normal nas duas fontes
     python tools/fake_ctl.py ambos state                # mostra o estado atual
+    python tools/fake_ctl.py k8s crash loja/checkout    # container em CrashLoopBackOff
+    python tools/fake_ctl.py k8s ok loja/checkout       # workload volta ao normal
 
 Mesma coisa que abrir http://127.0.0.1:9099/control/down/web-02 no navegador.
 """
@@ -43,7 +45,31 @@ def render(state: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def k8s_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="fake_ctl.py k8s", description="Falhas no cluster falso.")
+    ap.add_argument("falha", choices=["ok", "crash", "sidecar", "down"])
+    ap.add_argument("workload", help="namespace/nome, ex.: loja/checkout")
+    args = ap.parse_args(argv)
+    ns, _, name = args.workload.partition("/")
+    if not ns or not name:
+        ap.error("use namespace/nome, ex.: loja/checkout")
+    try:
+        state = control(URLS["prometheus"], f"k8s/{args.falha}/{ns}/{name}")
+    except urllib.error.HTTPError as exc:
+        print(f"erro: {json.load(exc).get('error', exc)}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"Prometheus falso não responde ({exc}). Ele está rodando?", file=sys.stderr)
+        return 1
+    for key, fault in state.items():
+        print(f"  {key:<24}{fault}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["k8s"]:
+        return k8s_main(argv[1:])
     ap = argparse.ArgumentParser(
         description="Controla os falsos (tools/fake_sources.py).", epilog=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,

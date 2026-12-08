@@ -66,3 +66,40 @@ async def test_roteiro_do_tutorial(fake: str) -> None:
     await control("reset")
     assert set((await status()).values()) == {"ok"}
     await ds.aclose()
+
+
+async def test_cluster_kubernetes_do_tutorial(fake: str) -> None:
+    from obsmap import kubernetes as k8s
+
+    inv = load_inventory(ROOT / "examples/inventory.yaml")
+    source = k8s.KubeSource(PrometheusDatasource(PrometheusSettings(url=fake)), inv.clusters)
+
+    async def status() -> dict[str, str]:
+        snaps, _ = await source.fetch()
+        snap = snaps["k8s-demo"]
+        assert snap.error is None and snap.partial_errors == []
+        return {f"{w.namespace}/{w.name}": k8s.classify(w)[0] for w in snap.workloads}
+
+    async def control(path: str) -> None:
+        async with httpx.AsyncClient() as c:
+            (await c.get(f"{fake}/control/{path}")).raise_for_status()
+
+    st = await status()
+    assert set(st.values()) == {"ok"}
+    assert len(st) == 6 and "kube-system/coredns" not in st  # fora da allowlist
+
+    await control("k8s/crash/loja/checkout")
+    await control("k8s/sidecar/loja/vitrine")
+    await control("k8s/down/pagamentos/api")
+    st = await status()
+    assert st["loja/checkout"] == "warning" and st["loja/vitrine"] == "warning"
+    assert st["pagamentos/api"] == "down" and st["loja/redis"] == "ok"
+    snaps, _ = await source.fetch()
+    checkout = next(w for w in snaps["k8s-demo"].workloads if w.name == "checkout")
+    assert [a.name for a in checkout.alerts] == ["KubePodCrashLooping"]
+    app = next(c for c in checkout.pods[0].containers if c.name == "app")
+    assert app.waiting_reason == "CrashLoopBackOff" and app.last_terminated_reason == "OOMKilled"
+
+    await control("reset")
+    assert set((await status()).values()) == {"ok"}
+    await source.aclose()

@@ -11,6 +11,14 @@ Controle o estado com tools/fake_ctl.py ou pelo navegador:
     python tools/fake_ctl.py prometheus reset
     navegador: http://127.0.0.1:9099/control/down/web-02
 
+Também responde como um kube-state-metrics (cluster fictício, namespaces loja e
+pagamentos, mais um kube-system que o inventário não libera):
+
+    http://127.0.0.1:9099/control/k8s/crash/loja/checkout     # container em CrashLoopBackOff
+    http://127.0.0.1:9099/control/k8s/sidecar/loja/vitrine    # só o sidecar reiniciando
+    http://127.0.0.1:9099/control/k8s/down/pagamentos/api     # nenhuma réplica disponível
+    http://127.0.0.1:9099/control/k8s/ok/loja/checkout        # volta ao normal
+
 Não use em produção: é só uma ferramenta de desenvolvimento.
 """
 
@@ -20,7 +28,9 @@ import argparse
 import contextlib
 import json
 import math
+import re
 import threading
+import zlib
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -40,11 +50,190 @@ _state: dict[str, dict[str, float]] = {}
 _since: dict[tuple[str, str], str] = {}
 
 
+# --- Kubernetes (kube-state-metrics + cAdvisor) ------------------------------------
+# (namespace, nome) -> tipo, réplicas, containers (o primeiro é o principal, o resto sidecar)
+K8S_DEFAULT: dict[tuple[str, str], dict[str, Any]] = {
+    ("loja", "vitrine"): {
+        "kind": "deployment",
+        "replicas": 3,
+        "containers": ["app", "istio-proxy"],
+    },
+    ("loja", "checkout"): {
+        "kind": "deployment",
+        "replicas": 2,
+        "containers": ["app", "istio-proxy"],
+    },
+    ("loja", "redis"): {"kind": "statefulset", "replicas": 1, "containers": ["redis", "exporter"]},
+    ("loja", "fluent-bit"): {"kind": "daemonset", "replicas": 3, "containers": ["fluent-bit"]},
+    ("pagamentos", "api"): {"kind": "deployment", "replicas": 2, "containers": ["api"]},
+    ("pagamentos", "worker"): {"kind": "deployment", "replicas": 1, "containers": ["worker"]},
+    ("kube-system", "coredns"): {"kind": "deployment", "replicas": 2, "containers": ["coredns"]},
+}
+K8S_FAULTS = ("ok", "crash", "sidecar", "down")
+_k8s: dict[tuple[str, str], dict[str, Any]] = {}
+
+
 def reset() -> None:
     with _lock:
         _state.clear()
         _state.update({k: dict(v) for k, v in DEFAULT.items()})
         _since.clear()
+        _k8s.clear()
+        _k8s.update({k: {**v, "fault": "ok"} for k, v in K8S_DEFAULT.items()})
+
+
+def _pods(ns: str, name: str, w: dict[str, Any]) -> list[tuple[str, str]]:
+    """(pod, nó) de cada réplica, com nomes no formato que o Kubernetes usa."""
+    h = f"{zlib.crc32(f'{ns}/{name}'.encode()):08x}"
+    if w["kind"] == "statefulset":
+        names = [f"{name}-{i}" for i in range(w["replicas"])]
+    elif w["kind"] == "daemonset":
+        names = [f"{name}-{h[i : i + 5]}" for i in range(w["replicas"])]
+    else:
+        names = [f"{name}-{h[:6]}-{h[i + 2 : i + 7]}" for i in range(w["replicas"])]
+    return [(pod, f"worker-{i % 3 + 1}") for i, pod in enumerate(names)]
+
+
+def _k8s_rows(metric: str) -> list[tuple[dict[str, str], float]] | None:
+    """Séries de uma métrica do kube-state-metrics (ou do cAdvisor); None se não for uma."""
+    rows: list[tuple[dict[str, str], float]] = []
+    for (ns, name), w in _k8s.items():
+        kind, fault, pods = w["kind"], w["fault"], _pods(ns, name, w)
+        bad_pods = len(pods) if fault == "down" else 1 if fault == "crash" else 0
+        available = len(pods) - bad_pods
+        label = {"namespace": ns, kind: name}
+        totals = {
+            "deployment": (
+                "kube_deployment_spec_replicas",
+                "kube_deployment_status_replicas_available",
+            ),
+            "statefulset": ("kube_statefulset_replicas", "kube_statefulset_status_replicas_ready"),
+            "daemonset": (
+                "kube_daemonset_status_desired_number_scheduled",
+                "kube_daemonset_status_number_available",
+            ),
+        }[kind]
+        if metric == totals[0]:
+            rows.append((label, len(pods)))
+        elif metric == totals[1]:
+            rows.append((label, available))
+        rs = f"{pods[0][0].rsplit('-', 1)[0]}" if kind == "deployment" else ""
+        if metric == "kube_replicaset_owner" and kind == "deployment":
+            rows.append(
+                (
+                    {
+                        "namespace": ns,
+                        "replicaset": rs,
+                        "owner_kind": "Deployment",
+                        "owner_name": name,
+                    },
+                    1,
+                )
+            )
+        for i, (pod, node) in enumerate(pods):
+            p = {"namespace": ns, "pod": pod}
+            broken = i < bad_pods  # o primeiro pod é o que dá problema
+            if metric == "kube_pod_owner":
+                owner = (
+                    ("ReplicaSet", rs)
+                    if kind == "deployment"
+                    else ("StatefulSet" if kind == "statefulset" else "DaemonSet", name)
+                )
+                rows.append(({**p, "owner_kind": owner[0], "owner_name": owner[1]}, 1))
+            elif metric == "kube_pod_status_phase":
+                rows.append(({**p, "phase": "Pending" if fault == "down" else "Running"}, 1))
+            elif metric == "kube_pod_info":
+                rows.append(({**p, "node": node}, 1))
+            for j, c in enumerate(w["containers"]):
+                pc = {**p, "container": c}
+                main_broken = broken and j == 0
+                sidecar_flaky = fault == "sidecar" and i == 0 and j == len(w["containers"]) - 1
+                seed = zlib.crc32(f"{pod}/{c}".encode())
+                if metric == "kube_pod_container_status_ready":
+                    rows.append((pc, 0 if main_broken else 1))
+                elif metric == "kube_pod_container_status_waiting_reason" and main_broken:
+                    reason = "ImagePullBackOff" if fault == "down" else "CrashLoopBackOff"
+                    rows.append(({**pc, "reason": reason}, 1))
+                elif metric == "kube_pod_container_status_last_terminated_reason":
+                    if main_broken and fault == "crash":
+                        rows.append(({**pc, "reason": "OOMKilled"}, 1))
+                    elif sidecar_flaky:
+                        rows.append(({**pc, "reason": "Error"}, 1))
+                elif metric == "kube_pod_container_status_restarts_total":
+                    extra = 9 if (main_broken and fault == "crash") or sidecar_flaky else 0
+                    rows.append((pc, seed % 3 + extra))
+                elif metric == "restarts_recent":
+                    recent = 4 if main_broken and fault == "crash" else 2 if sidecar_flaky else 0
+                    rows.append((pc, recent))
+                elif metric == "cpu" and not (broken and fault == "down"):
+                    rows.append((pc, 0.02 + (seed % 300) / 1000))
+                elif metric == "memory" and not (broken and fault == "down"):
+                    rows.append((pc, (40 + seed % 400) * 1048576))
+    known = {
+        "kube_deployment_spec_replicas", "kube_deployment_status_replicas_available",
+        "kube_statefulset_replicas", "kube_statefulset_status_replicas_ready",
+        "kube_daemonset_status_desired_number_scheduled", "kube_daemonset_status_number_available",
+        "kube_replicaset_owner", "kube_pod_owner", "kube_pod_status_phase", "kube_pod_info",
+        "kube_pod_container_status_ready", "kube_pod_container_status_waiting_reason",
+        "kube_pod_container_status_last_terminated_reason",
+        "kube_pod_container_status_restarts_total", "restarts_recent", "cpu", "memory",
+    }  # fmt: skip
+    return rows if metric in known else None
+
+
+def _k8s_query(query: str) -> dict[str, Any] | None:
+    """Responde as consultas do obsmap/kubernetes.py, respeitando o filtro de namespace."""
+    if "increase(kube_pod_container_status_restarts_total" in query:
+        metric = "restarts_recent"
+    elif "container_cpu_usage_seconds_total" in query:
+        metric = "cpu"
+    elif "container_memory_working_set_bytes" in query:
+        metric = "memory"
+    else:
+        metric = query.split("{", 1)[0].strip()
+    if not metric.startswith("kube_") and metric not in {"restarts_recent", "cpu", "memory"}:
+        return None
+    m = re.search(r'namespace=~"([^"]*)"', query)
+    allowed = set(m.group(1).split("|")) if m else None
+    with _lock:
+        rows = _k8s_rows(metric)
+    if rows is None:
+        return None
+    now = datetime.now(UTC).timestamp()
+    result = [
+        {"metric": labels, "value": [now, str(v)]}
+        for labels, v in rows
+        if allowed is None or labels["namespace"] in allowed
+    ]
+    return {"status": "success", "data": {"resultType": "vector", "result": result}}
+
+
+def _k8s_alerts(active: set[tuple[str, str]]) -> list[dict[str, Any]]:
+    out = []
+    for (ns, name), w in _k8s.items():
+        if w["fault"] not in ("crash", "down"):
+            continue
+        pod = _pods(ns, name, w)[0][0]
+        alertname = "KubePodCrashLooping" if w["fault"] == "crash" else "KubePodNotReady"
+        key = (f"{ns}/{pod}", alertname)
+        _since.setdefault(key, datetime.now(UTC).isoformat())
+        active.add(key)
+        out.append(
+            {
+                "labels": {
+                    "alertname": alertname,
+                    "namespace": ns,
+                    "pod": pod,
+                    "severity": "warning",
+                    "job": "kube-state-metrics",
+                },
+                "annotations": {"summary": f"{ns}/{pod}: {alertname}"},
+                "state": "firing",
+                "activeAt": _since[key],
+                "value": "1",
+            }
+        )
+    return out
 
 
 # Para o `obsmap import-prometheus`: séries "cruas" com os labels que um Prometheus de
@@ -159,6 +348,7 @@ def _alerts() -> dict[str, Any]:
                         _alert(inst, name, "warning", f"{host}: {metric} em {v[metric]:.0f}%")
                     )
                     active.add((inst, name))
+        alerts.extend(_k8s_alerts(active))
         for key in list(_since):
             if key not in active:
                 del _since[key]
@@ -189,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = [p for p in url.path.split("/") if p]
         if url.path == "/api/v1/query":
             query = parse_qs(url.query).get("query", [""])[0]
-            return self._json(200, _info(query) or _vector(_which(query)))
+            return self._json(200, _info(query) or _k8s_query(query) or _vector(_which(query)))
         if url.path == "/api/v1/query_range":
             params = parse_qs(url.query)
             return self._json(200, _matrix(_which(params.get("query", [""])[0]), params))
@@ -204,6 +394,17 @@ class Handler(BaseHTTPRequestHandler):
             reset()
         elif args == ["state"]:
             pass
+        elif args[:1] == ["k8s"]:
+            if len(args) != 4 or args[1] not in K8S_FAULTS:
+                return self._json(
+                    400, {"error": "use /control/k8s/<ok|crash|sidecar|down>/<ns>/<nome>"}
+                )
+            with _lock:
+                w = _k8s.get((args[2], args[3]))
+                if w is None:
+                    return self._json(404, {"error": f"workload desconhecido: {args[2]}/{args[3]}"})
+                w["fault"] = args[1]
+                return self._json(200, {f"{ns}/{n}": v["fault"] for (ns, n), v in _k8s.items()})
         elif len(args) >= 2 and args[0] in {"down", "up", "cpu", "memory", "disk"}:
             inst = _instance(args[1])
             if inst is None:
