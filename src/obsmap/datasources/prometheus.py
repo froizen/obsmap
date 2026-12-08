@@ -1,8 +1,13 @@
 """Fonte de dados Prometheus (API HTTP /api/v1/query e /api/v1/alerts).
 
 As consultas são fixas no servidor: o navegador nunca envia PromQL. Cada consulta
-agrega por `instance` e o casamento com o inventário é feito em Python, comparando o
-valor do label com `labels.instance` do nó; nada do inventário é interpolado em PromQL.
+agrega pelo label de instância (`instance`, ou OBSMAP_PROMETHEUS_INSTANCE_LABEL) e o
+casamento com o inventário é feito em Python, comparando o valor do label com
+`labels.instance` do nó; nada do inventário é interpolado em PromQL.
+
+O padrão serve para node_exporter (Linux) e windows_exporter. Quem não tem esses
+exporters troca a consulta de cada métrica por configuração (OBSMAP_PROMETHEUS_QUERY_*):
+por exemplo, `up` vindo do blackbox_exporter, sem instalar nada nos servidores.
 """
 
 from __future__ import annotations
@@ -10,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from typing import Any
 
 import httpx
@@ -54,6 +59,20 @@ class Queries:
         f" / windows_logical_disk_size_bytes{{{_WIN_VOL}}})"
     )
 
+    @classmethod
+    def for_settings(cls, settings: PrometheusSettings) -> Queries:
+        """Padrão agregado pelo label configurado, com as consultas personalizadas por cima."""
+        base = cls()
+        label = settings.instance_label
+        if label != "instance":
+            base = cls(
+                **{
+                    f.name: getattr(base, f.name).replace("by (instance)", f"by ({label})")
+                    for f in fields(cls)
+                }
+            )
+        return replace(base, **settings.custom_queries())
+
 
 class PrometheusDatasource:
     name = "prometheus"
@@ -65,7 +84,7 @@ class PrometheusDatasource:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.settings = settings
-        self.queries = queries or Queries()
+        self.queries = queries or Queries.for_settings(settings)
         self.label = settings.instance_label
         headers = {"Accept": "application/json"}
         if settings.token_file:

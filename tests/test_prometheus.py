@@ -216,3 +216,63 @@ async def test_label_de_instance_configuravel() -> None:
 def test_configuracao_invalida(kw: dict[str, Any]) -> None:
     with pytest.raises(ConfigError):
         PrometheusSettings(**kw).validate()
+
+
+# --- consultas configuráveis (sem node_exporter) ---------------------------------------------
+
+
+def test_consultas_padrao_seguem_o_label_configurado() -> None:
+    q = Queries.for_settings(PrometheusSettings(instance_label="host"))
+    for promql in (q.up, q.cpu, q.memory, q.disk):
+        assert "by (host)" in promql and "by (instance)" not in promql
+    assert Queries.for_settings(PrometheusSettings()) == Queries()
+
+
+def test_consulta_personalizada_substitui_so_a_sua_metrica() -> None:
+    up = 'min by (instance) (probe_success{job="blackbox-icmp"})'
+    q = Queries.for_settings(PrometheusSettings(query_up=f"  {up}\n", query_cpu=" "))
+    assert q.up == up  # espaços em volta não contam
+    assert q.cpu == Queries().cpu  # vazio = padrão
+    assert q.memory == Queries().memory
+
+
+async def test_up_vindo_do_blackbox_sem_node_exporter() -> None:
+    """Sem exporter nos servidores: up do blackbox; CPU/memória/disco ficam "sem dado"."""
+    up = 'min by (instance) (probe_success{job="blackbox-icmp"})'
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/alerts":
+            return httpx.Response(200, json={"status": "success", "data": {"alerts": []}})
+        q = request.url.params["query"]
+        asked.append(q)
+        if q == up:
+            return httpx.Response(200, json=_vector({"web-01:9100": "1", "web-02:9100": "0"}))
+        return httpx.Response(200, json=_vector({}))  # nenhum node_exporter
+
+    ds = _ds(httpx.MockTransport(handler), query_up=up)
+    snap = await ds.fetch(NODES)
+    await ds.aclose()
+    assert up in asked
+    assert snap.metrics["web-01"].up is True and snap.metrics["web-02"].up is False
+    assert snap.metrics["web-01"].cpu_pct is None
+
+
+@pytest.mark.parametrize(
+    ("kw", "msg"),
+    [
+        ({"instance_label": "host name"}, "nome de label"),
+        ({"query_cpu": "x" * 4001}, "QUERY_CPU passa de"),
+        ({"query_up": "up\x00"}, "caractere de controle"),
+    ],
+)
+def test_consultas_invalidas_recusadas(kw: dict[str, str], msg: str) -> None:
+    with pytest.raises(ConfigError, match=msg):
+        PrometheusSettings(url="http://prom:9090", **kw).validate()
+
+
+def test_consultas_lidas_do_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
+    from obsmap.config import load_settings
+
+    monkeypatch.setenv("OBSMAP_PROMETHEUS_QUERY_DISK", "max by (instance) (meu_disco)")
+    assert load_settings().prometheus.custom_queries() == {"disk": "max by (instance) (meu_disco)"}

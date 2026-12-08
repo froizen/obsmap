@@ -145,6 +145,9 @@ def _describe_sources(settings: Settings) -> list[str]:
     return out
 
 
+_METRICS = ("up", "cpu", "memory", "disk")
+
+
 async def _check_datasource(settings: Settings) -> int:
     from obsmap.datasources import build_sources
     from obsmap.datasources.base import DatasourceError, NodeMetrics
@@ -158,6 +161,13 @@ async def _check_datasource(settings: Settings) -> int:
         print("nenhuma fonte de dados: defina OBSMAP_PROMETHEUS_URL e/ou OBSMAP_ZABBIX_URL")
         return 1
     print("fontes:", ", ".join(_describe_sources(settings)))
+    prom = settings.prometheus
+    if prom.url:
+        custom = prom.custom_queries()
+        print(
+            f"[prometheus] label de instância: {prom.instance_label}; consultas: "
+            + ", ".join(f"{m} ({'própria' if m in custom else 'padrão'})" for m in _METRICS)
+        )
     snaps = []
     ok = True
     for ds in sources:

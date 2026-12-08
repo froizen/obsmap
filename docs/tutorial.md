@@ -431,6 +431,7 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
      é a allowlist do painel. Rodar de novo gera outro arquivo, sem mesclar.
    - **Prometheus:** `labels.instance` precisa ser **exatamente** o label `instance` do alvo (ex.:
      `srv-web-01:9100`). Se você usa outro label, defina `OBSMAP_PROMETHEUS_INSTANCE_LABEL`.
+     Sem node_exporter? Veja [consultas próprias](#sem-node_exporter-consultas-próprias).
    - **Zabbix:** `labels.zabbix_host` = nome **técnico** do host (o campo *Host name*, não o
      *Visible name*). Sem esse label, vale o nome do nó.
    - **Opcionais, só para o visual:** `kind` (`server`, `vm`, `database`, `web`, `container`,
@@ -519,6 +520,38 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
 - Se ela mudar depois, o painel recusa a conexão **antes** de enviar a chave do cliente.
 - Se a troca for legítima (reinstalação), um admin apaga o registro com
   `DELETE /api/admin/host-keys/<nó>`. A ação é auditada.
+
+### Sem node_exporter: consultas próprias
+
+O mapa usa quatro números por nó: **no ar**, **CPU**, **memória** e **disco**. O padrão lê o
+node_exporter (Linux) e o windows_exporter. Se os servidores não têm esses exporters, não
+precisa instalar nada: troque a consulta de cada métrica por uma que já exista no seu
+Prometheus. Os alertas ativos funcionam com qualquer alvo, sem configuração.
+
+Regras:
+- a consulta precisa **agregar pelo label de instância** (`by (instance)`, ou o label de
+  `OBSMAP_PROMETHEUS_INSTANCE_LABEL`), porque é por ele que o painel acha o nó;
+- CPU, memória e disco são **porcentagem de uso** (0 a 100); "no ar" é 1 ou 0;
+- vazio = padrão; uma métrica sem dado aparece como "sem dado", sem quebrar o resto;
+- a consulta é configuração do servidor: o navegador nunca manda PromQL.
+
+**"No ar" pelo blackbox_exporter (ping ou HTTP), sem agente nos servidores.** Um único
+blackbox_exporter, já usado em muitas empresas, testa todos os hosts de fora:
+
+```bash
+OBSMAP_PROMETHEUS_QUERY_UP='min by (instance) (probe_success{job="blackbox-icmp"})'
+```
+
+O `labels.instance` do nó passa a ser o alvo do probe (ex.: `srv-web-01` ou o IP), igual ao
+label `instance` que o Prometheus grava. Se o seu relabel guarda o host em outro label (ex.:
+`target`), use `by (target)` e `OBSMAP_PROMETHEUS_INSTANCE_LABEL=target`.
+
+**Métricas com outro nome.** Exporter diferente, regra de gravação própria ou métrica do
+Telegraf: aponte cada uma para a sua série, por exemplo
+`OBSMAP_PROMETHEUS_QUERY_CPU='max by (instance) (cpu_usage_percent)'`.
+
+**Conferir antes de abrir o painel:** `obsmap check-datasource` mostra quais consultas são
+próprias, quantos nós foram encontrados e os números de cada um.
 
 ### Notificações (Telegram e webhook)
 

@@ -128,9 +128,11 @@ def test_check_datasource_com_as_duas_fontes(
     monkeypatch.setenv("OBSMAP_PROMETHEUS_URL", prom)
     monkeypatch.setenv("OBSMAP_ZABBIX_URL", zbx)
     monkeypatch.setenv("OBSMAP_ZABBIX_TOKEN_FILE", str(token))
+    monkeypatch.setenv("OBSMAP_PROMETHEUS_QUERY_UP", "min by (instance) (up)")  # = padrão
     assert cli.main(["check-datasource"]) == 0
     out = capsys.readouterr().out
     assert "versão da API: 7.0.0-falso" in out
+    assert "consultas: up (própria), cpu (padrão)" in out
     lines = {ln.split()[0]: ln for ln in out.splitlines() if ln.startswith(("web-", "db-"))}
     assert "down" in lines["web-02"] and "[zabbix/high]" in lines["web-02"]
     assert "warning" in lines["web-01"] and "[prometheus/warning]" in lines["web-01"]

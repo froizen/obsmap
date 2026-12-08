@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+MAX_PROMQL = 4000  # consultas personalizadas (OBSMAP_PROMETHEUS_QUERY_*)
 
 
 class ConfigError(ValueError):
@@ -43,8 +44,32 @@ class PrometheusSettings:
     verify_tls: bool = True
     timeout_s: float = 5.0
     instance_label: str = "instance"
+    # PromQL próprio por métrica (vazio = padrão para node_exporter/windows_exporter).
+    # Vem da configuração do servidor, nunca do navegador; precisa agregar pelo instance_label.
+    query_up: str = ""
+    query_cpu: str = ""
+    query_memory: str = ""
+    query_disk: str = ""
+
+    def custom_queries(self) -> dict[str, str]:
+        """Só as consultas personalizadas: {"up"|"cpu"|"memory"|"disk": PromQL}."""
+        raw = {
+            "up": self.query_up,
+            "cpu": self.query_cpu,
+            "memory": self.query_memory,
+            "disk": self.query_disk,
+        }
+        return {k: v.strip() for k, v in raw.items() if v.strip()}
 
     def validate(self) -> None:
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", self.instance_label):
+            raise ConfigError("OBSMAP_PROMETHEUS_INSTANCE_LABEL precisa ser um nome de label")
+        for name, promql in self.custom_queries().items():
+            env = f"OBSMAP_PROMETHEUS_QUERY_{name.upper()}"
+            if len(promql) > MAX_PROMQL:
+                raise ConfigError(f"{env} passa de {MAX_PROMQL} caracteres")
+            if any(ord(c) < 32 and c not in "\t\n" for c in promql):
+                raise ConfigError(f"{env} tem caractere de controle")
         if not self.url:
             return
         parts = urlsplit(self.url)
@@ -294,6 +319,10 @@ def load_settings() -> Settings:
             verify_tls=_bool("OBSMAP_PROMETHEUS_VERIFY_TLS", True),
             timeout_s=_float("OBSMAP_PROMETHEUS_TIMEOUT", 5.0),
             instance_label=os.environ.get("OBSMAP_PROMETHEUS_INSTANCE_LABEL", "instance"),
+            query_up=os.environ.get("OBSMAP_PROMETHEUS_QUERY_UP", ""),
+            query_cpu=os.environ.get("OBSMAP_PROMETHEUS_QUERY_CPU", ""),
+            query_memory=os.environ.get("OBSMAP_PROMETHEUS_QUERY_MEMORY", ""),
+            query_disk=os.environ.get("OBSMAP_PROMETHEUS_QUERY_DISK", ""),
         ),
         zabbix=ZabbixSettings(
             url=os.environ.get("OBSMAP_ZABBIX_URL", "").rstrip("/"),

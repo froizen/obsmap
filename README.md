@@ -180,6 +180,7 @@ o arquivo. Exemplo comentado: `examples/obsmap.env.local`.
 | `OBSMAP_PROMETHEUS_URL` | vazio (sem saúde) | ex.: `http://prometheus:9090` |
 | `OBSMAP_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` / `_VERIFY_TLS` | - / - / `true` | autenticação e TLS do Prometheus |
 | `OBSMAP_PROMETHEUS_INSTANCE_LABEL` | `instance` | label que liga o alvo ao nó |
+| `OBSMAP_PROMETHEUS_QUERY_UP` / `_CPU` / `_MEMORY` / `_DISK` | padrão para node_exporter e windows_exporter | PromQL próprio por métrica (ex.: `up` do blackbox_exporter, [sem instalar nada nos servidores](docs/tutorial.md#sem-node_exporter-consultas-próprias)) |
 | `OBSMAP_PROMETHEUS_TIMEOUT` | `5` | segundos por consulta |
 | `OBSMAP_ZABBIX_URL` | vazio | ex.: `https://zabbix.interno/zabbix`; sozinho ou junto com o Prometheus (mesclados por nó) |
 | `OBSMAP_ZABBIX_TOKEN_FILE` | - | token de API (obrigatório; só por https, exceto localhost) |

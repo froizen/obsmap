@@ -4,6 +4,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
+## [Unreleased]
+
+### Fontes de dados
+- Consultas do Prometheus configuráveis por métrica (`OBSMAP_PROMETHEUS_QUERY_UP`, `_CPU`,
+  `_MEMORY`, `_DISK`): o mapa funciona **sem node_exporter**, por exemplo com "no ar" vindo do
+  blackbox_exporter. `check-datasource` mostra quais consultas são próprias.
+- As consultas padrão passam a agregar pelo `OBSMAP_PROMETHEUS_INSTANCE_LABEL` configurado
+  (antes, com um label diferente de `instance`, CPU, memória e disco ficavam sem dado).
+
 ## [0.4.0] - 2026-12-03
 
 Transparência nas execuções: todo mundo vê **o que** vai rodar antes de rodar, e quem
