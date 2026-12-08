@@ -117,6 +117,7 @@ def build_state(
         kube if kube is not None else build_kube(settings, inventory),
     )
     manager.verifier = health.wait_for  # verificação pós-runbook reconsulta a fonte de dados
+    manager.workloads = health.find_workload  # alvo de runbook de Kubernetes: retrato atual
     notifier = build_notifier(settings, db, catalog, telemetry, transport=notify_transport)
     if notifier is not None:
         audit.listeners.append(notifier.on_audit)

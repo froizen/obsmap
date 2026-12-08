@@ -7,6 +7,9 @@ Além do comando, um runbook declara onde pode rodar (`targets`), quais alertas 
 (`alerts`, para o painel sugerir o runbook no nó em alerta) e como conferir o resultado
 (`verify`: depois de rodar, o servidor reconsulta a fonte de dados até o nó voltar ao estado
 esperado ou estourar o prazo).
+
+Runbook de Kubernetes (`os: kubernetes`) não tem comando: declara uma `operation` fixa
+(rollout-restart, scale, delete-pod), que vira uma chamada conhecida à API do cluster.
 """
 
 from __future__ import annotations
@@ -26,6 +29,22 @@ ActionId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$"
 ParamName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
 AlertName = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 MAX_STRING_PARAM = 256
+MAX_REPLICAS = 1000
+
+KubeOperation = Literal["rollout-restart", "scale", "delete-pod"]
+# Tipos de workload em que cada operação faz sentido (DaemonSet roda um pod por nó: não escala).
+KUBE_KINDS: dict[str, frozenset[str]] = {
+    "rollout-restart": frozenset({"deployment", "statefulset", "daemonset"}),
+    "scale": frozenset({"deployment", "statefulset"}),
+    "delete-pod": frozenset({"deployment", "statefulset", "daemonset"}),
+}
+# Parâmetro implícito do delete-pod: o nome do pod (regra DNS do Kubernetes). O servidor ainda
+# confere que o pod é do workload, no retrato do cluster e na própria API.
+POD_PARAM: dict[str, Any] = {
+    "type": "string",
+    "pattern": r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$",
+    "description": "Pod a recriar",
+}
 # Aspas simples tipográficas, que o PowerShell trata como aspas simples.
 _PS_SINGLE_QUOTES = tuple(chr(c) for c in (0x2018, 0x2019, 0x201A, 0x201B))
 
@@ -80,7 +99,9 @@ class Param(_Strict):
 
 
 class Targets(_Strict):
-    """Onde o runbook pode rodar. Sem `targets` no YAML: em qualquer nó do SO certo."""
+    """Onde o runbook pode rodar. Sem `targets` no YAML: em qualquer nó do SO certo.
+
+    Em runbook de Kubernetes, `groups` são os grupos dos namespaces (do inventário)."""
 
     groups: list[Name] = Field(default_factory=list)
     nodes: list[Name] = Field(default_factory=list)
@@ -116,8 +137,9 @@ class Action(_Strict):
     id: ActionId
     title: str
     description: str = ""
-    os: Literal["linux", "windows"]
-    command: Annotated[str, StringConstraints(min_length=1)]
+    os: Literal["linux", "windows", "kubernetes"]
+    command: Annotated[str, StringConstraints(min_length=1)] | None = None
+    operation: KubeOperation | None = None  # só em os: kubernetes
     params: dict[ParamName, Param] = Field(default_factory=dict)
     risk: Literal["low", "medium", "high"] = "low"
     requires_approval: bool | None = None
@@ -129,8 +151,31 @@ class Action(_Strict):
     def allows(self, node: Node) -> bool:
         return node.os == self.os and (self.targets is None or self.targets.allows(node))
 
+    def allows_workload(self, kind: str, group: str) -> bool:
+        """Runbook de Kubernetes que vale para este tipo de workload neste grupo."""
+        return (
+            self.operation is not None
+            and kind in KUBE_KINDS[self.operation]
+            and (self.targets is None or group in self.targets.groups)
+        )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _pod_param(cls, raw: Any) -> Any:
+        if isinstance(raw, dict) and raw.get("operation") == "delete-pod":
+            if raw.get("params"):
+                raise ValueError(
+                    f"ação {raw.get('id')}: delete-pod não declara params (o pod é implícito)"
+                )
+            raw = {**raw, "params": {"pod": POD_PARAM}}
+        return raw
+
     @model_validator(mode="after")
     def _check(self) -> Action:
+        if self.os == "kubernetes":
+            return self._check_kube()
+        if self.command is None or self.operation is not None:
+            raise ValueError(f"ação {self.id}: runbook de {self.os} exige command (sem operation)")
         fields = _template_fields(self.command)
         if fields != set(self.params):
             raise ValueError(
@@ -146,20 +191,51 @@ class Action(_Strict):
             )
         return self
 
+    def _check_kube(self) -> Action:
+        if self.operation is None or self.command is not None:
+            raise ValueError(f"ação {self.id}: runbook de kubernetes exige operation (sem command)")
+        if self.targets is not None and self.targets.nodes:
+            raise ValueError(f"ação {self.id}: runbook de kubernetes usa targets.groups, não nodes")
+        if self.operation == "scale":
+            spec = self.params.get("replicas")
+            if (
+                set(self.params) != {"replicas"}
+                or spec is None
+                or spec.type != "int"
+                or spec.min is None
+                or spec.max is None
+                or spec.min < 0
+                or spec.max > MAX_REPLICAS
+            ):
+                raise ValueError(
+                    f"ação {self.id}: scale exige só o parâmetro replicas (int com min >= 0 e "
+                    f"max <= {MAX_REPLICAS})"
+                )
+        elif self.operation == "rollout-restart" and self.params:
+            raise ValueError(f"ação {self.id}: rollout-restart não tem parâmetros")
+        return self
+
     @property
     def needs_approval(self) -> bool:
         """Risco alto sempre exige aprovação; `requires_approval` só pode acrescentar."""
         return self.risk == "high" or bool(self.requires_approval)
 
-    def render(self, values: dict[str, Any]) -> str:
+    def values(self, values: dict[str, Any]) -> dict[str, str]:
+        """Parâmetros validados contra os tipos declarados (ainda sem quoting)."""
         unknown = set(values) - set(self.params)
         if unknown:
             raise ParamError(f"parâmetros desconhecidos: {sorted(unknown)}")
-        quoted: dict[str, str] = {}
+        out: dict[str, str] = {}
         for name, spec in self.params.items():
             if name not in values:
                 raise ParamError(f"{name}: obrigatório")
-            quoted[name] = quote(self.os, spec.coerce(name, values[name]))
+            out[name] = spec.coerce(name, values[name])
+        return out
+
+    def render(self, values: dict[str, Any]) -> str:
+        if self.command is None:
+            raise ParamError("runbook sem comando")
+        quoted = {k: quote(self.os, v) for k, v in self.values(values).items()}
         return self.command.format(**quoted)
 
     def public_view(self) -> dict[str, Any]:
@@ -168,6 +244,7 @@ class Action(_Strict):
             "title": self.title,
             "description": self.description,
             "os": self.os,
+            "operation": self.operation,
             "risk": self.risk,
             "needs_approval": self.needs_approval,
             "params": {k: v.model_dump(exclude_none=True) for k, v in self.params.items()},

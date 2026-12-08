@@ -223,7 +223,8 @@ class HealthService:
     async def wait_for(
         self, names: list[str], accept: frozenset[str], timeout_s: float
     ) -> tuple[bool, dict[str, str]] | None:
-        """Verificação pós-runbook: reconsulta a fonte até todos os nós estarem em `accept`.
+        """Verificação pós-runbook: reconsulta a fonte até todos os alvos (nós ou workloads)
+        estarem em `accept`.
 
         Devolve (passou, status por nó) ou None se não há fonte de dados. Cada tentativa é
         uma consulta nova (não o cache), e o intervalo entre elas respeita o da saúde.
@@ -234,7 +235,7 @@ class HealthService:
         deadline = time.monotonic() + timeout_s
         while True:
             await self.refresh()
-            statuses: dict[str, str] = {n: self.node(n).status for n in names}
+            statuses: dict[str, str] = {n: self.status_of(n) for n in names}
             if all(s in accept for s in statuses.values()):
                 return True, statuses
             remaining = deadline - time.monotonic()
@@ -305,6 +306,22 @@ class HealthService:
             return w, "unknown", ["dados do cluster desatualizados ou indisponíveis"]
         status, reasons = classify_workload(w)
         return w, status, reasons
+
+    def find_workload(self, wid: str) -> Workload | None:
+        """Workload do último retrato, sem status (para o executor conferir o alvo)."""
+        try:
+            return self.workload(wid)[0]
+        except KeyError:
+            return None
+
+    def status_of(self, target: str) -> Status:
+        """Status de um nó ou de um workload (id com "/")."""
+        if "/" not in target:
+            return self.node(target).status
+        try:
+            return self.workload(target)[1]
+        except KeyError:
+            return "unknown"
 
     def clusters_view(
         self, can_view_group: Callable[[str], bool], now: float | None = None

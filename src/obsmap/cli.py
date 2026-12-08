@@ -11,10 +11,10 @@ import time
 from collections.abc import Sequence
 
 from obsmap import __version__
-from obsmap.actions import load_catalog
+from obsmap.actions import Action, load_catalog
 from obsmap.audit import AuditLog, verify
 from obsmap.config import LOOPBACK_HOSTS, ConfigError, Settings, load_settings
-from obsmap.credentials import load_credentials
+from obsmap.credentials import KubernetesCredential, load_credentials
 from obsmap.db import Database
 from obsmap.envfile import EnvFileError
 from obsmap.envfile import find as find_env_file
@@ -302,6 +302,7 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     cat = load_catalog(settings.actions_path)
     creds = load_credentials(settings.credentials_path)
     used = {n.credential for n in inv.nodes if n.credential is not None}
+    used |= {c.credential for c in inv.clusters if c.credential is not None}
     missing = sorted(used - set(creds.credentials))
     print(f"ações: {len(cat.actions)}")
     print(f"credenciais: {len(creds.credentials)}")
@@ -313,8 +314,17 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
             f"aviso: {len(without)} nó(s) sem credencial (só aparecem no mapa): "
             + ", ".join(without[:10])
         )
+    for c in inv.clusters:
+        cred = creds.get(c.credential) if c.credential else None
+        if cred is not None and not isinstance(cred, KubernetesCredential):
+            print(f"aviso: cluster {c.name}: credencial {c.credential} não é do tipo kubernetes")
+        elif cred is not None:
+            print(f"cluster {c.name}: runbooks agem pela API em {cred.server}")
     names = {n.name for n in inv.nodes}
     for a in cat.actions:
+        if a.os == "kubernetes":
+            _check_kube_runbook(a, inv)
+            continue
         if a.targets is None:
             continue
         unknown = sorted(set(a.targets.groups) - set(inv.groups)) + sorted(
@@ -325,6 +335,18 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
         if not any(a.allows(n) for n in inv.nodes):
             print(f"aviso: runbook {a.id} não pode rodar em nenhum nó do inventário")
     return 0
+
+
+def _check_kube_runbook(a: Action, inv: Inventory) -> None:
+    groups = set(a.targets.groups) if a.targets else None
+    unknown = sorted((groups or set()) - set(inv.groups))
+    if unknown:
+        print(f"aviso: runbook {a.id} cita grupos fora do inventário: {', '.join(unknown)}")
+    if not any(
+        c.credential and (groups is None or groups & set(c.namespaces.values()))
+        for c in inv.clusters
+    ):
+        print(f"aviso: runbook {a.id} não pode rodar em nenhum cluster com credencial")
 
 
 async def _import_zabbix(settings: Settings, args: argparse.Namespace) -> int:

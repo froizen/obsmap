@@ -6,10 +6,11 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from obsmap.actions import Action, Catalog, ParamError
@@ -18,7 +19,9 @@ from obsmap.config import Limits
 from obsmap.credentials import Credentials, KubernetesCredential
 from obsmap.db import Database
 from obsmap.executor.base import Runner, TargetResult
+from obsmap.executor.kube import KubeRunner
 from obsmap.inventory import Inventory, Node
+from obsmap.kubernetes import Workload
 from obsmap.security.users import Role, User, UserStore
 from obsmap.telemetry import Telemetry
 
@@ -29,6 +32,12 @@ Verifier = Callable[
     [list[str], frozenset[str], float], Awaitable[tuple[bool, dict[str, str]] | None]
 ]
 
+
+# Workload atual pelo id (cluster/namespace/tipo/nome), do retrato do cluster; None se não há.
+WorkloadLookup = Callable[[str], Workload | None]
+# Partes do id de workload: regra DNS do Kubernetes (namespace e nomes) e tipo conhecido.
+_K8S_PART = re.compile(r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")
+_K8S_KINDS = frozenset({"deployment", "statefulset", "daemonset"})
 
 READ_ONLY_MSG = "painel em modo só leitura: execução desligada (OBSMAP_READ_ONLY)"
 
@@ -48,6 +57,34 @@ class Prepared:
     nodes: list[Node]
     command: str
     timeout_s: int
+    workloads: list[Workload] = field(default_factory=list)  # runbook de Kubernetes
+    values: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def targets(self) -> list[str]:
+        return [n.name for n in self.nodes] + [w.id for w in self.workloads]
+
+
+def parse_workload_id(target: str) -> tuple[str, str, str, str] | None:
+    """(cluster, namespace, tipo, nome) de um id de workload, ou None se não for um."""
+    parts = target.split("/")
+    if len(parts) != 4 or not all(_K8S_PART.fullmatch(p) for p in parts):
+        return None
+    if parts[2] not in _K8S_KINDS:
+        return None
+    return parts[0], parts[1], parts[2], parts[3]
+
+
+def kubectl_equivalent(action: Action, w: Workload, values: dict[str, str]) -> str:
+    """O que o runbook faz, escrito como kubectl (só para mostrar e auditar; nada roda assim)."""
+    ns, ref = w.namespace, f"{w.kind}/{w.name}"
+    if action.operation == "scale":
+        cmd = f"kubectl -n {ns} scale {ref} --replicas={values['replicas']}"
+    elif action.operation == "delete-pod":
+        cmd = f"kubectl -n {ns} delete pod {values['pod']}"
+    else:
+        cmd = f"kubectl -n {ns} rollout restart {ref}"
+    return f"{cmd}  # cluster {w.cluster}"
 
 
 class ExecutionManager:
@@ -63,6 +100,7 @@ class ExecutionManager:
         runners: Mapping[str, Runner],
         telemetry: Telemetry | None = None,
         read_only: bool = False,
+        kube_runner: KubeRunner | None = None,
     ) -> None:
         self.db = db
         self.audit = audit
@@ -77,6 +115,9 @@ class ExecutionManager:
         # Ligado depois de montar o HealthService (ver web/app.py). Sem ele, runbooks com
         # `verify` terminam com verificação "unavailable".
         self.verifier: Verifier | None = None
+        # Também ligado em web/app.py: o retrato dos clusters vem do HealthService.
+        self.workloads: WorkloadLookup | None = None
+        self.kube_runner = kube_runner or KubeRunner()
         self._global = asyncio.Semaphore(limits.global_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -94,6 +135,8 @@ class ExecutionManager:
             raise ExecError(400, "alvos repetidos")
         if len(targets) > self.limits.max_targets_per_run:
             raise ExecError(400, f"máximo de {self.limits.max_targets_per_run} alvos por execução")
+        if action.os == "kubernetes":
+            return self._prepare_kube(user, action, targets, params)
         nodes: list[Node] = []
         for name in targets:
             node = self.inventory.get(name)
@@ -112,6 +155,56 @@ class ExecutionManager:
             raise ExecError(400, str(exc)) from None
         timeout = min(action.timeout_s or self.limits.default_timeout_s, self.limits.max_timeout_s)
         return Prepared(action, nodes, command, timeout)
+
+    def _prepare_kube(
+        self, user: User, action: Action, targets: list[str], params: dict[str, Any]
+    ) -> Prepared:
+        """Alvo de runbook de Kubernetes: workload de um namespace liberado, visto no cluster."""
+        assert action.operation is not None
+        if action.operation == "delete-pod" and len(targets) != 1:
+            raise ExecError(400, "recriar pod: um workload por vez")
+        workloads: list[Workload] = []
+        for target in targets:
+            parsed = parse_workload_id(target)
+            if parsed is None:
+                raise ExecError(400, f"alvo inválido para runbook de kubernetes: {target!r}")
+            cluster_name, ns, kind, _ = parsed
+            cluster = self.inventory.cluster(cluster_name)
+            if cluster is None:
+                raise ExecError(404, f"cluster fora do inventário: {cluster_name!r}")
+            group = cluster.group_of(ns)
+            if group is None:
+                raise ExecError(404, f"namespace fora do inventário: {ns!r}")
+            if cluster.credential is None:
+                raise ExecError(400, f"cluster {cluster_name} é só leitura (sem credencial)")
+            if not action.allows_workload(kind, group):
+                raise ExecError(403, f"ação {action.id} não é permitida em {target}")
+            if not user.can_execute(group, action.id):
+                raise ExecError(403, f"sem permissão para {action.id} em {target}")
+            w = self.workloads(target) if self.workloads else None
+            if w is None:
+                raise ExecError(404, f"workload não encontrado no cluster: {target}")
+            workloads.append(w)
+        try:
+            values = action.values(params)
+        except ParamError as exc:
+            raise ExecError(400, str(exc)) from None
+        if action.operation == "delete-pod" and values["pod"] not in {
+            p.name for p in workloads[0].pods
+        }:
+            raise ExecError(404, f"pod {values['pod']} não encontrado em {workloads[0].id}")
+        command = "\n".join(kubectl_equivalent(action, w, values) for w in workloads)
+        timeout = min(action.timeout_s or self.limits.default_timeout_s, self.limits.max_timeout_s)
+        return Prepared(action, [], command, timeout, workloads, values)
+
+    def _target_group(self, target: str) -> str | None:
+        """Grupo de um alvo (nó ou workload), pelo inventário."""
+        parsed = parse_workload_id(target)
+        if parsed is None:
+            node = self.inventory.get(target)
+            return node.group if node else None
+        cluster = self.inventory.cluster(parsed[0])
+        return cluster.group_of(parsed[1]) if cluster else None
 
     def _active_count(self, user_id: int) -> int:
         row = self.db.one(
@@ -135,7 +228,7 @@ class ExecutionManager:
         prep = self._prepare(user, action_id, targets, params)
         return {
             "action": prep.action.id,
-            "targets": [n.name for n in prep.nodes],
+            "targets": prep.targets,
             "command": mask_secrets(prep.command),
             "risk": prep.action.risk,
             "needs_approval": prep.action.needs_approval,
@@ -276,27 +369,41 @@ class ExecutionManager:
                     node, cred, prep.command, prep.timeout_s, self.limits.max_output_bytes
                 )
 
+        async def one_workload(w: Workload) -> TargetResult:
+            cluster = self.inventory.cluster(w.cluster)
+            name = cluster.credential if cluster else None
+            cred = self.credentials.get(name) if name else None
+            if not isinstance(cred, KubernetesCredential):
+                return TargetResult(w.id, "error", error="credencial do cluster não configurada")
+            assert prep.action.operation is not None
+            async with self._global:
+                return await self.kube_runner.run(
+                    w, cred, prep.action.operation, prep.values, prep.timeout_s
+                )
+
         results: list[TargetResult] = []
         started = time.perf_counter()
         attributes: dict[str, str | int] = {
             "obsmap.run.id": run_id,
             "obsmap.action": prep.action.id,
-            "obsmap.targets": len(prep.nodes),
+            "obsmap.targets": len(prep.targets),
         }
         with self.telemetry.tracer.start_as_current_span(
             "run.execute", attributes=attributes
         ) as span:
             try:
-                results = list(await asyncio.gather(*(one(n) for n in prep.nodes)))
+                results = list(
+                    await asyncio.gather(
+                        *(one(n) for n in prep.nodes), *(one_workload(w) for w in prep.workloads)
+                    )
+                )
                 status = "succeeded" if all(r.status == "ok" for r in results) else "failed"
             except asyncio.CancelledError:
-                results = [TargetResult(n.name, "cancelled") for n in prep.nodes]
+                results = [TargetResult(t, "cancelled") for t in prep.targets]
                 status = "cancelled"
             except Exception as exc:  # falha inesperada: registra e não derruba o painel
                 span.record_exception(exc)
-                results = [
-                    TargetResult(n.name, "error", error=type(exc).__name__) for n in prep.nodes
-                ]
+                results = [TargetResult(t, "error", error=type(exc).__name__) for t in prep.targets]
                 status = "failed"
             span.set_attribute("obsmap.run.status", status)
         elapsed = time.perf_counter() - started
@@ -327,7 +434,7 @@ class ExecutionManager:
         timeout_s: int,
     ) -> None:
         """Depois do runbook: o nó voltou ao estado esperado segundo a fonte de dados?"""
-        names = [n.name for n in prep.nodes]
+        names = prep.targets
         started = time.monotonic()
         nodes: dict[str, str] = {}
         result = "unavailable"
@@ -443,7 +550,9 @@ class ExecutionManager:
         """
         if user.role is Role.ADMIN or row["requester_id"] == user.id:
             return "full"
-        groups = {n.group for t in json.loads(row["targets_json"]) if (n := self.inventory.get(t))}
+        groups = {
+            g for t in json.loads(row["targets_json"]) if (g := self._target_group(t)) is not None
+        }
         if not groups:
             return None
         if all(user.can_execute(g, row["action_id"]) for g in groups):

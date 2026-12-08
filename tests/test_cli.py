@@ -91,3 +91,41 @@ def test_versao(capsys: pytest.CaptureFixture[str]) -> None:
         main(["--version"])
     assert exc.value.code == 0
     assert capsys.readouterr().out.strip() == f"obsmap {__version__}"
+
+
+def test_check_config_runbooks_de_cluster(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inv = tmp_path / "inventory.yaml"
+    inv.write_text(
+        "groups: {web: {}, app: {}}\n"
+        "clusters:\n"
+        "  - {name: k8s-demo, namespaces: {loja: web}, credential: k8s}\n"
+        "  - {name: outro, namespaces: {loja: web}, credential: ssh}\n",
+        encoding="utf-8",
+    )
+    actions = tmp_path / "actions.yaml"
+    actions.write_text(
+        "actions:\n"
+        "  - {id: restart, title: r, os: kubernetes, operation: rollout-restart}\n"
+        "  - {id: so-app, title: a, os: kubernetes, operation: rollout-restart,"
+        " targets: {groups: [app]}}\n",
+        encoding="utf-8",
+    )
+    creds = tmp_path / "credentials.yaml"
+    creds.write_text(
+        "credentials:\n"
+        "  k8s: {type: kubernetes, server: 'https://k8s.exemplo.interno:6443',"
+        " token_file: /run/secrets/k8s}\n"
+        "  ssh: {type: ssh_key, username: u, key_file: /run/secrets/k}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OBSMAP_INVENTORY", str(inv))
+    monkeypatch.setenv("OBSMAP_ACTIONS", str(actions))
+    monkeypatch.setenv("OBSMAP_CREDENTIALS", str(creds))
+    assert cli.main(["check-config"]) == 0
+    out = capsys.readouterr().out
+    assert "cluster k8s-demo: runbooks agem pela API em https://k8s.exemplo.interno:6443" in out
+    assert "cluster outro: credencial ssh não é do tipo kubernetes" in out
+    assert "runbook so-app não pode rodar em nenhum cluster com credencial" in out
+    assert "runbook restart não pode" not in out

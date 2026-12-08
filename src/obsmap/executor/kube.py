@@ -16,16 +16,20 @@ já usa. Segurança:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import ssl
+import time
+from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
 
 from obsmap.credentials import KubernetesCredential
-from obsmap.executor.base import CREDENTIAL_UNREADABLE
+from obsmap.executor.base import CREDENTIAL_UNREADABLE, TargetResult
+from obsmap.kubernetes import Workload
 
 log = logging.getLogger("obsmap.kube")
 
@@ -221,3 +225,66 @@ def _controller(obj: dict[str, Any]) -> tuple[str, str] | None:
             if isinstance(kind, str) and isinstance(name, str):
                 return kind, name
     return None
+
+
+class KubeRunner:
+    """Executa uma operação de runbook num workload e devolve o resultado como o SSH/WinRM."""
+
+    def __init__(self, timeout_s: float = 15.0, transport: httpx.AsyncBaseTransport | None = None):
+        self.timeout_s = timeout_s
+        self.transport = transport
+
+    async def run(
+        self,
+        workload: Workload,
+        credential: KubernetesCredential,
+        operation: str,
+        values: dict[str, str],
+        timeout_s: int,
+    ) -> TargetResult:
+        started = time.monotonic()
+
+        def result(**kw: Any) -> TargetResult:
+            ms = int((time.monotonic() - started) * 1000)
+            return TargetResult(node=workload.id, duration_ms=ms, **kw)
+
+        api = KubeApi(credential, min(self.timeout_s, timeout_s), self.transport)
+        ns, kind, name = workload.namespace, workload.kind, workload.name
+        ref = f"{kind}/{name}"
+        try:
+            async with asyncio.timeout(timeout_s):
+                if operation == "rollout-restart":
+                    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    await api.rollout_restart(ns, kind, name, at)
+                    out = f"{ref} reiniciado (rollout restart em {at}); pods trocados aos poucos"
+                elif operation == "scale":
+                    replicas = int(values["replicas"])
+                    before = await api.scale(ns, kind, name, replicas)
+                    was = "?" if before is None else str(before)
+                    out = f"{ref} escalado: {was} -> {replicas} réplica(s)"
+                elif operation == "delete-pod":
+                    pod_name = values["pod"]
+                    pod = await api.pod(ns, pod_name)
+                    owner = await api.controller_of(ns, pod)
+                    if owner != (kind, name):
+                        # o retrato do Prometheus disse uma coisa, a API diz outra: não apaga
+                        return result(
+                            status="refused",
+                            error=f"segundo a API, o pod {pod_name} não pertence a {ref}",
+                        )
+                    uid = pod.get("metadata", {}).get("uid")
+                    if not isinstance(uid, str) or not uid:
+                        return result(status="error", error="pod sem UID na resposta da API")
+                    await api.delete_pod(ns, pod_name, uid)
+                    out = f"pod {pod_name} apagado; o controlador de {ref} cria outro no lugar"
+                else:
+                    return result(status="error", error=f"operação desconhecida: {operation}")
+        except TimeoutError:
+            return result(status="timeout", error="tempo esgotado falando com a API do cluster")
+        except KubeApiError as exc:
+            return result(status="error", error=exc.message)
+        log.info(
+            "operação no cluster",
+            extra={"workload": workload.id, "operation": operation},
+        )
+        return result(status="ok", exit_code=0, stdout=out + "\n")

@@ -23,6 +23,7 @@ from obsmap.web.stream import event_stream, health_view, visible_nodes
 router = APIRouter(prefix="/api", tags=["api"])
 
 Name = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+Target = Annotated[str, StringConstraints(min_length=1, max_length=512)]
 
 
 def _http(exc: ExecError) -> HTTPException:
@@ -203,7 +204,8 @@ def stream(request: Request, state: StateDep, auth: Viewer) -> StreamingResponse
 class RunBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Name
-    targets: Annotated[list[Name], Field(min_length=1, max_length=100)]
+    # nó (nome) ou workload (cluster/namespace/tipo/nome); o servidor valida cada um
+    targets: Annotated[list[Target], Field(min_length=1, max_length=100)]
     params: dict[Name, str | int] = Field(default_factory=dict)
 
 
