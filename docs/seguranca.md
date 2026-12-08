@@ -48,6 +48,22 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   "fonte de dados indisponível".
 - Nós sem dado recente viram **sem dados** (cinza), nunca "verde velho".
 
+## Kubernetes (só leitura)
+
+- **Nenhum acesso novo ao cluster:** tudo vem do Prometheus (kube-state-metrics e cAdvisor). O
+  painel não tem token do cluster, então não tem como mudar nada nele.
+- **Allowlist de namespaces no inventário**, cada um ligado a um grupo. A consulta já filtra
+  por eles, e o resultado é filtrado de novo em Python: um Prometheus que devolva outro
+  namespace não faz ele aparecer.
+- **Sem injeção de PromQL:** o seletor do cluster e os nomes de namespace são validados no
+  inventário (caracteres seguros) e as consultas são fixas no servidor.
+- **RBAC pelo grupo do namespace:** o stream leva só os workloads que o usuário vê. O detalhe
+  (`GET /api/k8s/{cluster}/{namespace}/{tipo}/{nome}`) exige leitor ou acima, valida cada parte
+  do nome e responde 404 igual para "não existe" e "você não vê".
+- **Limites:** 500 workloads por cluster e 50 pods por workload (os com problema primeiro), além
+  do teto de 8 MB por resposta do Prometheus.
+- Dados velhos viram **sem dados**, como nos nós.
+
 ## Fonte de dados (Zabbix)
 
 - Token de API no cabeçalho `Authorization: Bearer`, nunca no corpo nem na URL. É obrigatório,

@@ -52,9 +52,11 @@ def test_check_config_com_cluster_so_leitura(
     )
     monkeypatch.setenv("OBSMAP_INVENTORY", str(inv))
     monkeypatch.setenv("OBSMAP_READ_ONLY", "1")
+    monkeypatch.delenv("OBSMAP_PROMETHEUS_URL", raising=False)
     assert cli.main(["check-config"]) == 0
     out = capsys.readouterr().out
     assert "0 nós em 1 grupos" in out and "cluster k8s-demo: 2 namespace(s)" in out
+    assert "precisam do Prometheus" in out
 
 
 def test_serve_recusa_rede_sem_tls() -> None:

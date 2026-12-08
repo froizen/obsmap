@@ -137,6 +137,7 @@ def test_check_datasource_com_as_duas_fontes(
     assert "down" in lines["web-02"] and "[zabbix/high]" in lines["web-02"]
     assert "warning" in lines["web-01"] and "[prometheus/warning]" in lines["web-01"]
     assert " ok " in lines["db-01"]
+    assert "[kubernetes] k8s-demo: 6 workloads: 6 ok" in out
 
     assert cli.main(["check-config"]) == 0
     assert "fonte de dados: prometheus" in capsys.readouterr().out

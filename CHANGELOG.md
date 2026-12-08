@@ -4,6 +4,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
+## [Unreleased]
+
+### Kubernetes (só leitura)
+- Clusters no inventário (`clusters:`): namespaces em allowlist, cada um ligado a um grupo
+  (as permissões dos nós valem para os workloads). Nenhum acesso novo ao cluster: tudo vem do
+  kube-state-metrics (e do cAdvisor, se houver) pelo Prometheus que já existe.
+- Uma seção por cluster no mapa, com um cartão por Deployment, StatefulSet e DaemonSet:
+  réplicas, estado e o motivo (CrashLoopBackOff, ImagePullBackOff, restarts recentes, pod
+  Pending). Filtros, contadores e avisos de mudança valem para os workloads também.
+- Painel do workload: alertas e cada pod com seus containers (sidecars incluídos): estado,
+  último término (ex.: OOMKilled), restarts em 15 min, CPU e memória.
+- `check-config` e `check-datasource` mostram os clusters; o Prometheus falso simula um
+  (`fake_ctl.py k8s crash loja/checkout`).
+
 ## [0.5.1] - 2026-12-08
 
 ### Corrigido

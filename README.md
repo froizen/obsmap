@@ -65,7 +65,8 @@ está cuidando, o que fazer, e a prova de que foi feito. Lê o Prometheus e/ou o
   regra; para logs, o painel do nó tem atalhos para o Grafana Explore/Loki, o Zabbix e a wiki;
 - **análise de causa-raiz:** mostra todos os alertas ativos e as métricas do nó; o "porquê"
   continua no Grafana e nos logs;
-- **(ainda) Kubernetes:** o modelo hoje é de hosts (VM ou físico). Veja o roadmap.
+- **(ainda) ação no Kubernetes:** clusters aparecem no mapa, só leitura. Reiniciar e escalar
+  estão no roadmap.
 
 ## Por que segurança é o centro do projeto
 
@@ -100,19 +101,24 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
   bloqueado, novo admin). Os alertas da infra continuam com o Alertmanager/Zabbix, e o link
   `#no=<nó>` nas mensagens deles abre o nó direto no painel.
   [Como configurar](docs/tutorial.md#notificações-telegram-e-webhook).
+- **Kubernetes, só leitura:** Deployments, StatefulSets e DaemonSets no mapa, a partir do
+  kube-state-metrics que o Prometheus já coleta (sem acesso novo ao cluster). O painel do
+  workload mostra cada pod e cada container: CrashLoopBackOff, OOMKilled, restarts recentes,
+  sidecar com erro, CPU e memória (com cAdvisor). O inventário lista os namespaces liberados e
+  o grupo de cada um, para as permissões. [Como configurar](docs/tutorial.md#kubernetes-só-leitura).
 - **O painel se observa:** métricas OpenTelemetry no formato Prometheus, traces OTLP, logs JSON
   com `trace_id` e SLOs com regras gravadas no Prometheus da demo. Detalhes em
   [docs/observabilidade.md](docs/observabilidade.md).
 
 ## Roadmap
 
-- **Kubernetes, só leitura:** namespaces, deployments e pods no mapa a partir do
-  kube-state-metrics que o Prometheus já coleta, com o estado de cada container (CrashLoopBackOff,
-  OOMKilled, sidecar com erro), sem acesso novo ao cluster.
 - **Kubernetes, ações:** `rollout restart`, escalar e recriar pod pela API, com RBAC mínimo,
   aprovação e auditoria. Em container o runbook não "conserta o processo": substitui.
 - **Saída ao vivo** das execuções, linha a linha, e runbooks Ansible.
 - **SSO** (OIDC) além de usuário local com MFA.
+- **Descobertos, não gerenciados:** o que o Prometheus coleta e o inventário não lista aparece
+  no mapa (só para admin, só leitura), com um atalho para promover ao inventário. Descobrir
+  serve para **mostrar**; para **agir**, o alvo continua precisando estar declarado.
 
 ## Arquitetura
 
@@ -282,6 +288,7 @@ src/obsmap/
   inventory.py, actions.py, credentials.py inventário, catálogo de runbooks, credenciais
   datasources/  base (interface), prometheus, zabbix, composite (as duas juntas)
   health.py                                cache, classificação de saúde e espera pós-execução
+  kubernetes.py                            workloads, pods e containers do kube-state-metrics
   telemetry.py                             OpenTelemetry (métricas, traces, logs JSON)
   notify.py                                notificações (Telegram, webhook) a partir da auditoria
   security/     users (RBAC), sessions, totp, passwords, ratelimit, invites
@@ -306,7 +313,8 @@ e2e/            testes no navegador (Playwright) contra a demo Docker
   `OBSMAP_HEALTH_INTERVAL`.
 - O Zabbix é testado no CI contra o Zabbix real da demo (7.0 LTS e 8.0); ainda falta rodar
   contra uma instalação de produção, com templates e permissões de verdade.
-- Hosts apenas (VM ou físico): containers e Kubernetes estão no roadmap.
+- Kubernetes só leitura e só Deployment, StatefulSet e DaemonSet (Jobs e pods soltos ainda não
+  aparecem). A parede da TV mostra só os nós por enquanto.
 - Outras limitações e o que já tem mitigação: [docs/seguranca.md](docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
 ## Contribuir, segurança e licença

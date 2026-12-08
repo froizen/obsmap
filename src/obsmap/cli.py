@@ -19,7 +19,7 @@ from obsmap.db import Database
 from obsmap.envfile import EnvFileError
 from obsmap.envfile import find as find_env_file
 from obsmap.envfile import load as load_env_file
-from obsmap.inventory import load_inventory
+from obsmap.inventory import Inventory, load_inventory
 from obsmap.security.passwords import WeakPasswordError
 from obsmap.security.sessions import SessionStore
 from obsmap.security.users import Role, UserError, UserStore
@@ -205,7 +205,40 @@ async def _check_datasource(settings: Settings) -> int:
                 f"{node.name:<14}{status:<10}{pct(m.cpu_pct):>6}{pct(m.memory_pct):>6}"
                 f"{pct(m.disk_pct):>7}  {alerts}"
             )
+    if inv.clusters:
+        ok = await _check_clusters(settings, inv) and ok
     return 0 if ok else 2
+
+
+async def _check_clusters(settings: Settings, inv: Inventory) -> bool:
+    """Clusters do inventário: o kube-state-metrics responde no Prometheus?"""
+    from collections import Counter
+
+    from obsmap.datasources import build_kube
+    from obsmap.kubernetes import classify as classify_workload
+
+    kube = build_kube(settings, inv)
+    print()
+    if kube is None:
+        print("[kubernetes] aviso: há clusters no inventário, mas sem OBSMAP_PROMETHEUS_URL")
+        return False
+    try:
+        snaps, _ = await kube.fetch()
+    finally:
+        await kube.aclose()
+    ok = True
+    for name, snap in snaps.items():
+        if snap.error:
+            print(f"[kubernetes] {name}: FALHA, sem dados do kube-state-metrics ({snap.error})")
+            ok = False
+            continue
+        counts = Counter(classify_workload(w)[0] for w in snap.workloads)
+        detail = ", ".join(f"{n} {s}" for s, n in sorted(counts.items())) or "nenhum"
+        more = " (cortado no limite)" if snap.truncated else ""
+        print(f"[kubernetes] {name}: {len(snap.workloads)} workloads{more}: {detail}")
+        for err in snap.partial_errors:
+            print(f"[kubernetes] {name}: aviso (parcial): {err}")
+    return ok
 
 
 def cmd_check_datasource(_args: argparse.Namespace) -> int:
@@ -258,6 +291,8 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     print(f"inventário: {len(inv.nodes)} nós em {len(inv.groups)} grupos")
     for c in inv.clusters:
         print(f"cluster {c.name}: {len(c.namespaces)} namespace(s), só leitura")
+    if inv.clusters and not settings.prometheus.url:
+        print("aviso: clusters Kubernetes precisam do Prometheus (OBSMAP_PROMETHEUS_URL)")
     print(f"fonte de dados: {' + '.join(_describe_sources(settings)) or 'nenhuma'}")
     print(f"notificações: {_describe_notify(settings)}")
     if settings.read_only:

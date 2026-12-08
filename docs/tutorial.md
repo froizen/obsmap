@@ -205,6 +205,12 @@ python tools/fake_ctl.py zabbix disk app-01 95      # app-01 AMARELO (trigger de
 # Ver o estado e voltar ao normal
 python tools/fake_ctl.py ambos state
 python tools/fake_ctl.py ambos reset
+
+# No cluster Kubernetes falso (seção k8s-demo, no fim do mapa)
+python tools/fake_ctl.py k8s crash loja/checkout     # AMARELO: container em CrashLoopBackOff
+python tools/fake_ctl.py k8s sidecar loja/vitrine    # AMARELO: só o sidecar reiniciando
+python tools/fake_ctl.py k8s down pagamentos/api     # VERMELHO: nenhuma réplica disponível
+python tools/fake_ctl.py k8s ok loja/checkout        # volta ao normal
 ```
 
 Também dá para abrir as URLs de controle direto no navegador, por exemplo
@@ -568,6 +574,42 @@ Telegraf: aponte cada uma para a sua série, por exemplo
 
 **Conferir antes de abrir o painel:** `obsmap check-datasource` mostra quais consultas são
 próprias, quantos nós foram encontrados e os números de cada um.
+
+### Kubernetes (só leitura)
+
+Se o seu Prometheus já coleta o **kube-state-metrics** (o kube-prometheus-stack instala por
+padrão), o cluster entra no mapa sem nada novo no cluster: nenhum token, nenhuma conta de
+serviço, nenhuma porta aberta. O painel lê só o Prometheus.
+
+No inventário, declare o cluster e os namespaces que devem aparecer, cada um ligado a um
+grupo. As permissões são as mesmas dos nós: quem vê o grupo `web` vê os workloads dos
+namespaces ligados a `web`.
+
+```yaml
+clusters:
+  - name: k8s-prod
+    description: Cluster de produção
+    selector: { cluster: prod }    # só se o Prometheus coleta mais de um cluster
+    namespaces:
+      loja: web
+      pagamentos: app
+```
+
+- **Namespace fora da lista não aparece**, nem para admin. A lista é a allowlist, como os nós.
+- **Cada cartão é um workload** (Deployment, StatefulSet ou DaemonSet), com réplicas
+  disponíveis e o motivo do problema. Clique para ver os pods e os containers de cada um:
+  estado, último término (ex.: `OOMKilled`), restarts nos últimos 15 min, CPU e memória.
+- **Saúde:** vermelho com nenhuma réplica disponível; amarelo com réplicas faltando, container
+  em `CrashLoopBackOff`/`ImagePullBackOff`, restarts recentes (inclusive de sidecar) ou pod em
+  `Pending`; crítico com alerta de severidade crítica no workload.
+- **Alertas** (`KubePodCrashLooping`, `KubeDeploymentReplicasMismatch`...) entram no workload
+  pelo label `deployment`/`statefulset`/`daemonset` ou pelo `pod`.
+- **CPU e memória** vêm do cAdvisor (`container_cpu_usage_seconds_total`,
+  `container_memory_working_set_bytes`), se o Prometheus coletar. Sem ele, o resto funciona.
+- **Só leitura:** nenhuma ação no cluster nesta versão.
+
+Conferir: `obsmap check-datasource` mostra, por cluster, quantos workloads foram encontrados e
+o estado deles, ou o erro se o kube-state-metrics não responder.
 
 ### Notificações (Telegram e webhook)
 
