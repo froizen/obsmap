@@ -48,10 +48,12 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
   "fonte de dados indisponível".
 - Nós sem dado recente viram **sem dados** (cinza), nunca "verde velho".
 
-## Kubernetes (só leitura)
+## Kubernetes
 
-- **Nenhum acesso novo ao cluster:** tudo vem do Prometheus (kube-state-metrics e cAdvisor). O
-  painel não tem token do cluster, então não tem como mudar nada nele.
+Leitura:
+
+- **A leitura não usa acesso novo ao cluster:** tudo vem do Prometheus (kube-state-metrics e
+  cAdvisor). Sem `credential` no cluster, o painel não tem token, então não tem como mudar nada.
 - **Allowlist de namespaces no inventário**, cada um ligado a um grupo. A consulta já filtra
   por eles, e o resultado é filtrado de novo em Python: um Prometheus que devolva outro
   namespace não faz ele aparecer.
@@ -63,6 +65,32 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 - **Limites:** 500 workloads por cluster e 50 pods por workload (os com problema primeiro), além
   do teto de 8 MB por resposta do Prometheus.
 - Dados velhos viram **sem dados**, como nos nós.
+
+Ações (rollout restart, escalar, recriar pod):
+
+- **Três operações fixas**, cada uma uma chamada conhecida à API. Não existe `kubectl`, `exec`
+  nem manifesto vindo do navegador. O runbook declara a operação; o navegador manda só o id do
+  workload e os parâmetros tipados (réplicas entre `min` e `max`, nome de pod no formato DNS).
+- **O alvo é conferido no servidor a cada pedido** (e de novo na aprovação): cluster no
+  inventário e com `credential`, namespace na allowlist, workload na última leitura, permissão
+  do usuário no grupo do namespace e no runbook, `targets` do runbook. Namespace fora da lista
+  nunca recebe ação, mesmo que a ServiceAccount tenha permissão nele.
+- **Recriar pod confere o dono na própria API**, não só no Prometheus (que pode estar velho ou
+  receber séries forjadas): pod, ReplicaSet e Deployment. Pod solto, de Job ou de outro
+  workload é recusado. O DELETE leva pré-condição de UID: se o pod foi trocado no meio, nada é
+  apagado.
+- **Credencial só no servidor:** token de ServiceAccount lido do arquivo a cada operação (dá
+  para usar token de curta duração e renovar o arquivo), nunca em log, auditoria ou navegador.
+  O navegador só sabe se o cluster aceita ações, não qual credencial.
+- **TLS sempre verificado** (CA do cluster em `ca_file`, ou as do sistema), sem opção de
+  desligar, sem seguir redirect, com timeout. Nome de namespace e de workload é validado antes
+  de entrar na URL.
+- **RBAC mínimo no cluster:** um `Role` por namespace liberado, com só os verbos das três
+  operações (tutorial, parte C). A allowlist do obsmap e o RBAC do Kubernetes são duas barreiras
+  independentes.
+- **Auditoria e aprovação iguais às dos servidores:** o pedido registra o equivalente em
+  `kubectl`; risco alto exige segunda pessoa; a verificação acompanha o workload até voltar a
+  verde. O resultado guarda só a mensagem curta da API (sem corpo de resposta).
 
 ## Fonte de dados (Zabbix)
 

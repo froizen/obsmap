@@ -65,10 +65,11 @@ Concluídas (detalhes no CHANGELOG):
    verificação pós-execução), runbook sugerido pelo alerta, Zabbix como segunda fonte.
 
 Depois: modo só leitura e piloto no notebook, imports de inventário (Zabbix e Prometheus),
-"estou vendo" e manutenção, atalhos, comando visível antes de executar.
+"estou vendo" e manutenção, atalhos, comando visível antes de executar. Kubernetes: leitura
+pelo kube-state-metrics e ações fixas pela API (rollout restart, escalar, recriar pod).
 
-Próxima (roadmap no README): **Kubernetes**, primeiro só leitura a partir do kube-state-metrics,
-depois ações pela API (rollout restart, escalar, recriar pod).
+Próxima: escolher no roadmap do README (Kubernetes além disso, saída ao vivo, SSO,
+"descobertos, não gerenciados").
 
 ## Critério de sucesso
 

@@ -6,7 +6,7 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
-### Kubernetes (só leitura)
+### Kubernetes: leitura
 - Clusters no inventário (`clusters:`): namespaces em allowlist, cada um ligado a um grupo
   (as permissões dos nós valem para os workloads). Nenhum acesso novo ao cluster: tudo vem do
   kube-state-metrics (e do cAdvisor, se houver) pelo Prometheus que já existe.
@@ -17,6 +17,26 @@ entre versões menores, e ficam marcadas aqui.
   último término (ex.: OOMKilled), restarts em 15 min, CPU e memória.
 - `check-config` e `check-datasource` mostram os clusters; o Prometheus falso simula um
   (`fake_ctl.py k8s crash loja/checkout`).
+
+### Kubernetes: ações
+- Runbooks de cluster (`os: kubernetes`, `operation:`): **rollout restart**, **escalar** (réplicas
+  entre o `min` e o `max` do runbook) e **recriar pod**. São chamadas fixas à API do cluster, sem
+  `kubectl` nem comando livre, com as regras dos runbooks de servidor: permissão por grupo do
+  namespace e por runbook, aprovação de segunda pessoa no risco alto, auditoria e verificação
+  até o workload voltar a verde.
+- O servidor confere cada alvo: cluster no inventário com `credential`, namespace na allowlist,
+  workload na última leitura. Recriar pod confere o dono na própria API e apaga com
+  pré-condição de UID.
+- Credencial `type: kubernetes` (`server` https, `token_file`, `ca_file`): TLS sempre verificado,
+  token relido a cada ação (serve token de curta duração). Tutorial com ServiceAccount e `Role`
+  mínimo por namespace.
+- No painel do workload: runbook sugerido pelo alerta, formulário com o equivalente em
+  `kubectl` antes de rodar, botão **Recriar** em cada pod e execuções recentes.
+- Modo local: API Kubernetes falsa em HTTPS (`tools/fake_kube_api.py`, sobe com o
+  `fake_sources.py`) e runbooks de exemplo; o fluxo alerta, runbook e verde roda de verdade.
+  Quem já tinha `obsmap.env` precisa copiar de novo o `examples/obsmap.env.local` (ganhou
+  `OBSMAP_CREDENTIALS`).
+- `check-config` mostra a API de cada cluster e avisa de runbook sem cluster onde rodar.
 
 ## [0.5.1] - 2026-12-08
 

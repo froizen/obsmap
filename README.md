@@ -65,8 +65,8 @@ está cuidando, o que fazer, e a prova de que foi feito. Lê o Prometheus e/ou o
   regra; para logs, o painel do nó tem atalhos para o Grafana Explore/Loki, o Zabbix e a wiki;
 - **análise de causa-raiz:** mostra todos os alertas ativos e as métricas do nó; o "porquê"
   continua no Grafana e nos logs;
-- **(ainda) ação no Kubernetes:** clusters aparecem no mapa, só leitura. Reiniciar e escalar
-  estão no roadmap.
+- **terminal nem `kubectl` livre:** no Kubernetes, só três ações fixas (rollout restart,
+  escalar, recriar pod), pela API, com as mesmas regras dos runbooks.
 
 ## Por que segurança é o centro do projeto
 
@@ -105,15 +105,20 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
   kube-state-metrics que o Prometheus já coleta (sem acesso novo ao cluster). O painel do
   workload mostra cada pod e cada container: CrashLoopBackOff, OOMKilled, restarts recentes,
   sidecar com erro, CPU e memória (com cAdvisor). O inventário lista os namespaces liberados e
-  o grupo de cada um, para as permissões. [Como configurar](docs/tutorial.md#kubernetes-só-leitura).
+  o grupo de cada um, para as permissões. [Como configurar](docs/tutorial.md#kubernetes).
+- **Kubernetes, ações:** rollout restart, escalar e recriar pod, pela API do cluster, com o
+  runbook sugerido pelo alerta (`KubePodCrashLooping` sugere o restart) e verificação até o
+  workload voltar a verde. ServiceAccount com RBAC mínimo por namespace, TLS verificado,
+  aprovação e auditoria iguais às dos servidores; recriar pod confere o dono do pod na própria
+  API. [Como configurar](docs/tutorial.md#ações-no-cluster-rollout-restart-escalar-recriar-pod).
 - **O painel se observa:** métricas OpenTelemetry no formato Prometheus, traces OTLP, logs JSON
   com `trace_id` e SLOs com regras gravadas no Prometheus da demo. Detalhes em
   [docs/observabilidade.md](docs/observabilidade.md).
 
 ## Roadmap
 
-- **Kubernetes, ações:** `rollout restart`, escalar e recriar pod pela API, com RBAC mínimo,
-  aprovação e auditoria. Em container o runbook não "conserta o processo": substitui.
+- **Kubernetes, mais:** Jobs e CronJobs no mapa, desfazer rollout (`rollout undo`) e logs do
+  pod no painel.
 - **Saída ao vivo** das execuções, linha a linha, e runbooks Ansible.
 - **SSO** (OIDC) além de usuário local com MFA.
 - **Descobertos, não gerenciados:** o que o Prometheus coleta e o inventário não lista aparece
@@ -292,7 +297,8 @@ src/obsmap/
   telemetry.py                             OpenTelemetry (métricas, traces, logs JSON)
   notify.py                                notificações (Telegram, webhook) a partir da auditoria
   security/     users (RBAC), sessions, totp, passwords, ratelimit, invites
-  executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, verificação)
+  executor/     ssh (TOFU), winrm (HTTPS), kube (API do Kubernetes), manager (limites,
+                aprovação, verificação)
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
   zabbix_import.py, prometheus_import.py   `import-zabbix` e `import-prometheus` (inventário)
@@ -300,7 +306,8 @@ deploy/producao/ docker compose de produção (imagem publicada + Caddy); deploy
 deploy/piloto/  docker compose do piloto no notebook (só leitura, Caddy em localhost)
 deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy;
                 docker-compose.zabbix.yml soma Zabbix (server, web, postgres) e agente nos nós
-tools/          fake_sources.py (Prometheus + Zabbix falsos) e fake_ctl.py (controle deles)
+tools/          fake_sources.py (Prometheus + Zabbix falsos, API Kubernetes falsa em HTTPS) e
+                fake_ctl.py (controle deles)
 docs/           tutorial, produção, guia de teste, segurança, observabilidade, roteiro do vídeo
 e2e/            testes no navegador (Playwright) contra a demo Docker
 ```
@@ -313,8 +320,9 @@ e2e/            testes no navegador (Playwright) contra a demo Docker
   `OBSMAP_HEALTH_INTERVAL`.
 - O Zabbix é testado no CI contra o Zabbix real da demo (7.0 LTS e 8.0); ainda falta rodar
   contra uma instalação de produção, com templates e permissões de verdade.
-- Kubernetes só leitura e só Deployment, StatefulSet e DaemonSet (Jobs e pods soltos ainda não
-  aparecem). A parede da TV mostra só os nós por enquanto.
+- Kubernetes: só Deployment, StatefulSet e DaemonSet (Jobs e pods soltos ainda não
+  aparecem) e só três ações (rollout restart, escalar, recriar pod). A parede da TV mostra só
+  os nós por enquanto.
 - Outras limitações e o que já tem mitigação: [docs/seguranca.md](docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
 ## Contribuir, segurança e licença

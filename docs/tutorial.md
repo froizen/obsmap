@@ -104,9 +104,14 @@ Saída esperada:
 
 ```
 prometheus falso em http://127.0.0.1:9099  (controle: /control/down/web-02)
+kubernetes falsa em https://127.0.0.1:9097 (CA em tools/.fake-k8s/ca.pem)
 zabbix     falso em http://127.0.0.1:9098  (controle: /control/down/web-02)
 Ctrl+C para sair.
 ```
+
+A API Kubernetes falsa recebe os runbooks do cluster de exemplo (A9). Ela usa HTTPS de verdade,
+com uma CA gerada a cada início, e o painel confere o certificado como faria com um cluster
+real.
 
 **Terminal 2**, o painel:
 
@@ -254,6 +259,22 @@ o comando rodar de fato, use a demo (parte B).
 5. A interface só esconde o que ana não pode fazer. Quem barra de verdade é o servidor: mesmo
    chamando a API direto, ela recebe 403 em `db-01`, 404 se mandar um IP como alvo e 400 com
    parâmetro fora do permitido (veja `tests/test_manager.py`).
+
+**No cluster Kubernetes falso o runbook roda de verdade**, contra a API falsa em HTTPS. É o
+fluxo completo: alerta, cartão amarelo, runbook, cartão verde.
+
+1. Quebre o checkout: `python tools/fake_ctl.py k8s crash loja/checkout`. O cartão fica
+   **amarelo** com `CrashLoopBackOff`.
+2. Clique nele. O painel sugere **Reiniciar workload (rollout restart)**, porque o runbook
+   declara o alerta `KubePodCrashLooping`. Clique em **Executar**: a confirmação mostra o
+   equivalente em `kubectl` (o painel chama a API, não roda comando).
+3. Em alguns segundos os pods trocam de nome (ReplicaSet novo), o cartão volta a **verde** e a
+   execução ganha o selo **voltou a verde**.
+4. No mesmo painel: **Escalar réplicas** no formulário (de 1 a 10) e **Recriar** em cada pod.
+
+O cluster só aceita ações porque tem `credential: k8s-demo` no inventário de exemplo, e o
+`obsmap.env` do modo local aponta `OBSMAP_CREDENTIALS` para `examples/credentials.local.yaml`.
+Se o seu `obsmap.env` é de antes disso, copie de novo o `examples/obsmap.env.local` (A2).
 
 ### A10. Auditoria
 
@@ -575,7 +596,7 @@ Telegraf: aponte cada uma para a sua série, por exemplo
 **Conferir antes de abrir o painel:** `obsmap check-datasource` mostra quais consultas são
 próprias, quantos nós foram encontrados e os números de cada um.
 
-### Kubernetes (só leitura)
+### Kubernetes
 
 Se o seu Prometheus já coleta o **kube-state-metrics** (o kube-prometheus-stack instala por
 padrão), o cluster entra no mapa sem nada novo no cluster: nenhum token, nenhuma conta de
@@ -606,10 +627,111 @@ clusters:
   pelo label `deployment`/`statefulset`/`daemonset` ou pelo `pod`.
 - **CPU e memória** vêm do cAdvisor (`container_cpu_usage_seconds_total`,
   `container_memory_working_set_bytes`), se o Prometheus coletar. Sem ele, o resto funciona.
-- **Só leitura:** nenhuma ação no cluster nesta versão.
+- **Até aqui, só leitura:** sem `credential` no cluster, o painel não tem como mudar nada nele.
 
 Conferir: `obsmap check-datasource` mostra, por cluster, quantos workloads foram encontrados e
 o estado deles, ou o erro se o kube-state-metrics não responder.
+
+#### Ações no cluster (rollout restart, escalar, recriar pod)
+
+São três operações fixas, cada uma uma chamada conhecida à API do Kubernetes. Não existe
+`kubectl` livre nem comando digitado:
+
+| `operation` | Vale para | O que faz |
+|---|---|---|
+| `rollout-restart` | Deployment, StatefulSet, DaemonSet | troca os pods aos poucos, como `kubectl rollout restart` |
+| `scale` | Deployment, StatefulSet | ajusta as réplicas, entre o `min` e o `max` do runbook |
+| `delete-pod` | pod de um desses | apaga o pod; o controlador cria outro no lugar |
+
+**1. ServiceAccount com o mínimo**, só nos namespaces liberados. Um `Role` e um `RoleBinding`
+por namespace, nunca `ClusterRole` com `ClusterRoleBinding`:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: obsmap, namespace: obsmap }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: obsmap-runbooks, namespace: loja }   # repita para cada namespace liberado
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, patch]                  # rollout restart
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    verbs: [get, patch]                  # escalar
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get]                         # conferir o dono do pod
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, delete]                 # recriar pod
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: obsmap-runbooks, namespace: loja }
+subjects: [{ kind: ServiceAccount, name: obsmap, namespace: obsmap }]
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: obsmap-runbooks }
+```
+
+Tire o que você não vai usar (sem `delete` em pods, por exemplo, ninguém recria pod pelo
+painel, mesmo que um runbook peça).
+
+**2. Token de curta duração** num arquivo só do obsmap. Renove antes de vencer: o obsmap relê
+o arquivo a cada ação.
+
+```bash
+kubectl -n obsmap create token obsmap --duration=24h > /run/secrets/obsmap-k8s-token
+chmod 600 /run/secrets/obsmap-k8s-token
+```
+
+**3. Credencial** em `credentials.yaml`, com a CA do cluster (o TLS é sempre verificado):
+
+```yaml
+credentials:
+  k8s-prod:
+    type: kubernetes
+    server: https://k8s.exemplo.interno:6443
+    token_file: /run/secrets/obsmap-k8s-token
+    ca_file: /run/secrets/k8s-ca.pem
+```
+
+**4. Ligue no inventário** com `credential: k8s-prod` no cluster, e crie os runbooks
+(`os: kubernetes`) em `actions.yaml`. Os de `examples/actions.yaml` servem de ponto de partida:
+
+```yaml
+  - id: k8s-rollout-restart
+    title: Reiniciar workload (rollout restart)
+    os: kubernetes
+    operation: rollout-restart
+    risk: medium
+    alerts: [KubePodCrashLooping, KubePodNotReady]
+    verify: { expect: ok, timeout_s: 180 }
+
+  - id: k8s-scale
+    title: Escalar réplicas
+    os: kubernetes
+    operation: scale
+    risk: medium
+    params:
+      replicas: { type: int, min: 1, max: 10 }
+```
+
+As regras são as dos runbooks de servidor: o usuário precisa do grupo do namespace e do
+runbook; risco alto exige uma segunda pessoa; `targets: {groups: [...]}` limita a alguns
+grupos. Antes de rodar, o painel mostra o equivalente em `kubectl`, que também vai para a
+auditoria.
+
+O que o servidor confere em cada pedido:
+
+- o cluster está no inventário e tem `credential`; o namespace está na allowlist;
+- o workload aparece na última leitura do kube-state-metrics;
+- para recriar pod: o pod é daquele workload no retrato **e** na própria API (pod, ReplicaSet,
+  Deployment), e é apagado com pré-condição de UID (se ele mudou no meio, nada é apagado).
+
+`obsmap check-config` mostra para qual API cada cluster aponta e avisa de runbook que não tem
+cluster onde rodar.
 
 ### Notificações (Telegram e webhook)
 
