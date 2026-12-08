@@ -63,3 +63,13 @@ def test_check_config_avisa_runbook_com_alvo_inexistente(
     out = capsys.readouterr().out
     assert "fora do inventário: nao-existe" in out
     assert "não pode rodar em nenhum nó" in out
+
+
+def test_versao(capsys: pytest.CaptureFixture[str]) -> None:
+    from obsmap import __version__
+    from obsmap.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.strip() == f"obsmap {__version__}"

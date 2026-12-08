@@ -16,7 +16,7 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 # o pip sai da imagem final: o painel não instala nada em execução (menos superfície)
 RUN pip install --no-deps . \

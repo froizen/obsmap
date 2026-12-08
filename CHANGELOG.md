@@ -6,6 +6,11 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+### Projeto
+- Licença **Apache-2.0**, `SECURITY.md` (relato privado de vulnerabilidade) e `CONTRIBUTING.md`.
+- README reorganizado: por onde começar, o que o obsmap é e não é, roadmap (Kubernetes).
+- `obsmap --version`.
+
 ### Piloto
 - **Piloto no notebook** (`deploy/piloto`): só leitura, lendo o Prometheus que a empresa já
   tem, em `https://localhost:9443`, sem VM, DNS nem certificado. Testado no CI (job `piloto`).

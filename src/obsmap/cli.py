@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import Sequence
 
+from obsmap import __version__
 from obsmap.actions import load_catalog
 from obsmap.audit import AuditLog, verify
 from obsmap.config import LOOPBACK_HOSTS, ConfigError, Settings, load_settings
@@ -427,6 +428,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="obsmap")
+    p.add_argument("--version", action="version", version=f"obsmap {__version__}")
     p.add_argument(
         "--env-file",
         help="arquivo CHAVE=valor com a configuração (padrão: ./obsmap.env, se existir)",

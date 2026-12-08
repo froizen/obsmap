@@ -1,5 +1,9 @@
 # obsmap
 
+[![CI](https://github.com/froizen/obsmap/actions/workflows/ci.yml/badge.svg)](https://github.com/froizen/obsmap/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/froizen/obsmap)](https://github.com/froizen/obsmap/releases)
+[![Licença](https://img.shields.io/badge/licen%C3%A7a-Apache--2.0-blue)](LICENSE)
+
 **Mapa vivo da infraestrutura com ação a partir do alerta.** O painel mostra cada servidor com a
 saúde vinda do Prometheus e/ou do Zabbix. Quando um nó fica vermelho, o operador roda um runbook
 aprovado direto nele, e o painel confere sozinho se o nó voltou a verde. Tudo com RBAC, MFA,
@@ -9,6 +13,15 @@ Software **self-hosted**: cada equipe roda na própria infra. Não é um serviç
 conecta em servidores de terceiros.
 
 ![Mapa com web-02 fora do ar e o runbook sugerido no painel do nó](docs/img/mapa.png)
+
+## Por onde começar
+
+| Quero... | Caminho | Precisa de |
+|---|---|---|
+| **Ver funcionando** | [Demo com Docker Compose](docs/tutorial.md#b-demo-com-docker-compose): Prometheus, nós com SSH e `node_exporter` reais | Docker |
+| **Mostrar com os dados da minha empresa** | [Piloto no notebook](docs/producao.md#piloto-no-notebook-em-5-minutos): só leitura, lê o Prometheus que já existe e monta o inventário a partir dele | Docker e a URL do Prometheus |
+| **Explorar sem Docker** | [Modo local](docs/tutorial.md#a-local-sem-docker) com Prometheus e Zabbix falsos que você controla | Python 3.12 |
+| **Instalar de verdade** | [Produção](docs/producao.md): Docker Compose com HTTPS, ou systemd | uma VM Linux |
 
 ## O fluxo em 4 passos
 
@@ -25,16 +38,29 @@ conecta em servidores de terceiros.
 |---|---|
 | ![Diálogo de confirmação do runbook](docs/img/confirmar.png) | ![Lista de execuções com aprovação pendente e "voltou a verde"](docs/img/execucoes.png) |
 
-Para ver o fluxo rodando de verdade: [demo com Docker Compose](docs/tutorial.md#b-demo-com-docker-compose)
-(nós Alpine com SSH e `node_exporter` reais). Com um arquivo a mais, a demo sobe também um
-[Zabbix completo](docs/tutorial.md#demo-com-zabbix-prometheus--zabbix-juntos), com agente nos nós
-e o painel lendo as duas fontes. O roteiro do vídeo de 2 minutos está em
-[docs/roteiro-video.md](docs/roteiro-video.md), e o workflow manual **Vídeo da demo** grava esse
-fluxo no CI, com legendas, a partir da demo real (`e2e/gravar_demo.py`).
+Antes de rodar, o painel mostra o **comando exato** que vai executar, montado no servidor. Quem
+acompanha o nó vê o que rodou e o resultado; a saída fica só para quem pode executar.
 
-Para mostrar com os dados da **sua** empresa sem pedir nada a ninguém: o
-[piloto no notebook](docs/producao.md#piloto-no-notebook-em-5-minutos) lê o Prometheus que já
-existe, monta o inventário a partir dos alvos dele e não executa nada.
+A demo também sobe um [Zabbix completo](docs/tutorial.md#demo-com-zabbix-prometheus--zabbix-juntos)
+com um arquivo a mais, com o painel lendo as duas fontes. O workflow manual **Vídeo da demo**
+grava esse fluxo no CI, com legendas, a partir da demo real (`e2e/gravar_demo.py`; roteiro em
+[docs/roteiro-video.md](docs/roteiro-video.md)).
+
+## O que o obsmap é, e o que não é
+
+**É** a tela de operação em cima do monitoramento que você já tem: onde está o problema, quem
+está cuidando, o que fazer, e a prova de que foi feito. Lê o Prometheus e/ou o Zabbix
+(consultas fixas, só leitura) e executa runbooks aprovados por SSH ou WinRM.
+
+**Não é:**
+- **coletor de métricas:** não instala agente nem guarda série temporal. Sem `node_exporter`,
+  dá para trocar as consultas (ex.: "no ar" pelo blackbox_exporter,
+  [consultas próprias](docs/tutorial.md#sem-node_exporter-consultas-próprias));
+- **APM nem ferramenta de logs:** um alerta de APM aparece no nó se chegar ao Prometheus como
+  regra; para logs, o painel do nó tem atalhos para o Grafana Explore/Loki, o Zabbix e a wiki;
+- **análise de causa-raiz:** mostra todos os alertas ativos e as métricas do nó; o "porquê"
+  continua no Grafana e nos logs;
+- **(ainda) Kubernetes:** o modelo hoje é de hosts (VM ou físico). Veja o roadmap.
 
 ## Por que segurança é o centro do projeto
 
@@ -72,6 +98,16 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
 - **O painel se observa:** métricas OpenTelemetry no formato Prometheus, traces OTLP, logs JSON
   com `trace_id` e SLOs com regras gravadas no Prometheus da demo. Detalhes em
   [docs/observabilidade.md](docs/observabilidade.md).
+
+## Roadmap
+
+- **Kubernetes, só leitura:** namespaces, deployments e pods no mapa a partir do
+  kube-state-metrics que o Prometheus já coleta, com o estado de cada container (CrashLoopBackOff,
+  OOMKilled, sidecar com erro), sem acesso novo ao cluster.
+- **Kubernetes, ações:** `rollout restart`, escalar e recriar pod pela API, com RBAC mínimo,
+  aprovação e auditoria. Em container o runbook não "conserta o processo": substitui.
+- **Saída ao vivo** das execuções, linha a linha, e runbooks Ansible.
+- **SSO** (OIDC) além de usuário local com MFA.
 
 ## Arquitetura
 
@@ -247,7 +283,9 @@ src/obsmap/
   executor/     ssh (TOFU), winrm (HTTPS), manager (limites, aprovação, verificação)
   web/          FastAPI, middlewares, rotas, frontend estático
   cli.py
+  zabbix_import.py, prometheus_import.py   `import-zabbix` e `import-prometheus` (inventário)
 deploy/producao/ docker compose de produção (imagem publicada + Caddy); deploy/systemd/ unit
+deploy/piloto/  docker compose do piloto no notebook (só leitura, Caddy em localhost)
 deploy/demo/    docker compose: prometheus, nós Alpine (node_exporter + sshd), painel, caddy;
                 docker-compose.zabbix.yml soma Zabbix (server, web, postgres) e agente nos nós
 tools/          fake_sources.py (Prometheus + Zabbix falsos) e fake_ctl.py (controle deles)
@@ -263,4 +301,12 @@ e2e/            testes no navegador (Playwright) contra a demo Docker
   `OBSMAP_HEALTH_INTERVAL`.
 - O Zabbix é testado no CI contra o Zabbix real da demo (7.0 LTS e 8.0); ainda falta rodar
   contra uma instalação de produção, com templates e permissões de verdade.
+- Hosts apenas (VM ou físico): containers e Kubernetes estão no roadmap.
 - Outras limitações e o que já tem mitigação: [docs/seguranca.md](docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
+
+## Contribuir, segurança e licença
+
+- Retorno, bug ou ideia: abra uma issue. Para código, veja [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Vulnerabilidade:** não abra issue pública; siga o [SECURITY.md](SECURITY.md).
+- Histórico de versões: [CHANGELOG.md](CHANGELOG.md).
+- Licença: [Apache-2.0](LICENSE).
