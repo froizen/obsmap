@@ -118,10 +118,37 @@ class Node(_Strict):
         }
 
 
+# Kubernetes: namespace segue a regra de rótulo DNS (RFC 1123); seletor em rótulos do Prometheus.
+K8sName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")]
+LabelName = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")]
+LabelValue = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._:/-]{1,128}$")]
+MAX_CLUSTERS = 20
+MAX_NAMESPACES = 200
+
+
+class Cluster(_Strict):
+    """Cluster Kubernetes lido do kube-state-metrics (via Prometheus), só leitura.
+
+    Os workloads não ficam no inventário: vêm do Prometheus a cada ciclo. O inventário só
+    declara quais namespaces aparecem (allowlist) e a qual grupo cada um pertence, para o RBAC.
+    """
+
+    name: Name
+    description: str = ""
+    # Rótulos que separam este cluster no Prometheus, se ele coleta vários (ex.: {cluster: prod}).
+    selector: dict[LabelName, LabelValue] = Field(default_factory=dict, max_length=8)
+    namespaces: dict[K8sName, Name] = Field(min_length=1, max_length=MAX_NAMESPACES)
+
+    def group_of(self, namespace: str) -> str | None:
+        """Grupo do namespace, ou None se ele não estiver na allowlist."""
+        return self.namespaces.get(namespace)
+
+
 class Inventory(_Strict):
     groups: dict[Name, Group]
-    nodes: list[Node]
+    nodes: list[Node] = Field(default_factory=list)
     links: list[Link] = Field(default_factory=list)
+    clusters: list[Cluster] = Field(default_factory=list, max_length=MAX_CLUSTERS)
 
     @model_validator(mode="after")
     def _check(self) -> Inventory:
@@ -136,6 +163,16 @@ class Inventory(_Strict):
             unknown = [g for g in link.groups or [] if g not in self.groups]
             if unknown:
                 raise ValueError(f"link {link.name}: grupo '{unknown[0]}' não existe")
+        names: set[str] = set()
+        for cluster in self.clusters:
+            if cluster.name in names:
+                raise ValueError(f"cluster duplicado: {cluster.name}")
+            names.add(cluster.name)
+            for ns, group in cluster.namespaces.items():
+                if group not in self.groups:
+                    raise ValueError(
+                        f"cluster {cluster.name}, namespace {ns}: grupo '{group}' não existe"
+                    )
         return self
 
     def links_for(self, node: Node) -> list[dict[str, str]]:
@@ -148,6 +185,9 @@ class Inventory(_Strict):
     def get(self, name: str) -> Node | None:
         """Busca por nome exato. Qualquer outra coisa (IP, host) não resolve."""
         return next((n for n in self.nodes if n.name == name), None)
+
+    def cluster(self, name: str) -> Cluster | None:
+        return next((c for c in self.clusters if c.name == name), None)
 
 
 def load_inventory(path: Path) -> Inventory:

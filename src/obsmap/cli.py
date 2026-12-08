@@ -256,6 +256,8 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
     settings = load_settings()
     inv = load_inventory(settings.inventory_path)
     print(f"inventário: {len(inv.nodes)} nós em {len(inv.groups)} grupos")
+    for c in inv.clusters:
+        print(f"cluster {c.name}: {len(c.namespaces)} namespace(s), só leitura")
     print(f"fonte de dados: {' + '.join(_describe_sources(settings)) or 'nenhuma'}")
     print(f"notificações: {_describe_notify(settings)}")
     if settings.read_only:

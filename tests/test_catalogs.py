@@ -65,6 +65,40 @@ def test_inventario_invalido(nodes: list[dict[str, object]]) -> None:
         _inv(nodes)
 
 
+CLUSTER = {"name": "k8s", "namespaces": {"loja": "g"}}
+
+
+def _inv_k8s(clusters: list[dict[str, object]]) -> Inventory:
+    return Inventory.model_validate({"groups": {"g": {}}, "clusters": clusters})
+
+
+def test_cluster_sem_nos_e_namespace_mapeado_para_grupo() -> None:
+    inv = _inv_k8s([{**CLUSTER, "selector": {"cluster": "prod-1"}}])
+    assert inv.nodes == []
+    cluster = inv.cluster("k8s")
+    assert cluster is not None and cluster.group_of("loja") == "g"
+    assert cluster.group_of("kube-system") is None  # fora da allowlist
+    assert inv.cluster("outro") is None
+
+
+@pytest.mark.parametrize(
+    "clusters",
+    [
+        [CLUSTER, CLUSTER],  # duplicado
+        [{**CLUSTER, "namespaces": {}}],  # precisa de pelo menos um namespace
+        [{**CLUSTER, "namespaces": {"loja": "inexistente"}}],
+        [{**CLUSTER, "namespaces": {"Loja_X": "g"}}],  # não é nome de namespace
+        [{**CLUSTER, "selector": {"1x": "a"}}],  # rótulo inválido
+        [{**CLUSTER, "selector": {"cluster": 'a"} or vector(1)'}}],  # injeção de PromQL
+        [{**CLUSTER, "name": "../x"}],
+        [{**CLUSTER, "extra": 1}],
+    ],
+)
+def test_cluster_invalido(clusters: list[dict[str, object]]) -> None:
+    with pytest.raises(ValidationError):
+        _inv_k8s(clusters)
+
+
 # --- ações --------------------------------------------------------------------
 
 

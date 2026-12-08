@@ -41,6 +41,22 @@ def test_check_config(capsys: pytest.CaptureFixture[str]) -> None:
     assert "6 nós" in out and "não configuradas" in out
 
 
+def test_check_config_com_cluster_so_leitura(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inv = tmp_path / "inventory.yaml"
+    inv.write_text(
+        "groups: {web: {}}\n"
+        "clusters:\n  - {name: k8s-demo, namespaces: {loja: web, pagamentos: web}}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OBSMAP_INVENTORY", str(inv))
+    monkeypatch.setenv("OBSMAP_READ_ONLY", "1")
+    assert cli.main(["check-config"]) == 0
+    out = capsys.readouterr().out
+    assert "0 nós em 1 grupos" in out and "cluster k8s-demo: 2 namespace(s)" in out
+
+
 def test_serve_recusa_rede_sem_tls() -> None:
     assert cli.main(["serve", "--host", "0.0.0.0"]) == 1
 
