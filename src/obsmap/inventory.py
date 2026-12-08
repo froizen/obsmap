@@ -127,10 +127,11 @@ MAX_NAMESPACES = 200
 
 
 class Cluster(_Strict):
-    """Cluster Kubernetes lido do kube-state-metrics (via Prometheus), só leitura.
+    """Cluster Kubernetes lido do kube-state-metrics (via Prometheus).
 
     Os workloads não ficam no inventário: vêm do Prometheus a cada ciclo. O inventário só
     declara quais namespaces aparecem (allowlist) e a qual grupo cada um pertence, para o RBAC.
+    Runbooks só agem nesses namespaces, e só se o cluster tiver `credential`.
     """
 
     name: Name
@@ -138,6 +139,8 @@ class Cluster(_Strict):
     # Rótulos que separam este cluster no Prometheus, se ele coleta vários (ex.: {cluster: prod}).
     selector: dict[LabelName, LabelValue] = Field(default_factory=dict, max_length=8)
     namespaces: dict[K8sName, Name] = Field(min_length=1, max_length=MAX_NAMESPACES)
+    # Credencial (tipo kubernetes) para os runbooks agirem pela API. Sem ela: só leitura.
+    credential: Name | None = None
 
     def group_of(self, namespace: str) -> str | None:
         """Grupo do namespace, ou None se ele não estiver na allowlist."""

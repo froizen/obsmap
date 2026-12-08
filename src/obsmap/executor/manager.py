@@ -15,7 +15,7 @@ from typing import Any
 from obsmap.actions import Action, Catalog, ParamError
 from obsmap.audit import AuditLog, mask_data, mask_secrets
 from obsmap.config import Limits
-from obsmap.credentials import Credentials
+from obsmap.credentials import Credentials, KubernetesCredential
 from obsmap.db import Database
 from obsmap.executor.base import Runner, TargetResult
 from obsmap.inventory import Inventory, Node
@@ -266,6 +266,8 @@ class ExecutionManager:
             cred = self.credentials.get(node.credential) if node.credential else None
             if cred is None:
                 return TargetResult(node.name, "error", error="credencial não configurada")
+            if isinstance(cred, KubernetesCredential):
+                return TargetResult(node.name, "error", error="credencial de cluster num nó")
             runner = self.runners.get(node.os)
             if runner is None:
                 return TargetResult(node.name, "error", error=f"sem executor para {node.os}")

@@ -43,13 +43,32 @@ class WinRMCredential(_Strict):
         return f"WinRMCredential(username={self.username!r})"
 
 
-Credential = Annotated[SSHKeyCredential | WinRMCredential, Field(discriminator="type")]
+class KubernetesCredential(_Strict):
+    """Acesso à API de um cluster: token de ServiceAccount (de preferência de curta duração,
+    renovado no arquivo) e a CA do cluster. Sem opção de desligar a verificação TLS."""
+
+    type: Literal["kubernetes"]
+    server: Annotated[
+        str, StringConstraints(pattern=r"^https://[^\s/?#@]+(/[^\s?#]*)?$", max_length=2048)
+    ]
+    token_file: Path
+    ca_file: Path | None = None  # sem isso: CAs do sistema
+
+    def read_token(self) -> str:
+        return self.token_file.read_text(encoding="utf-8").strip()
+
+    def __repr__(self) -> str:  # o token nunca aparece
+        return f"KubernetesCredential(server={self.server!r})"
+
+
+AnyCredential = SSHKeyCredential | WinRMCredential | KubernetesCredential
+Credential = Annotated[AnyCredential, Field(discriminator="type")]
 
 
 class Credentials(_Strict):
     credentials: dict[str, Credential] = Field(default_factory=dict)
 
-    def get(self, name: str) -> SSHKeyCredential | WinRMCredential | None:
+    def get(self, name: str) -> AnyCredential | None:
         return self.credentials.get(name)
 
 
