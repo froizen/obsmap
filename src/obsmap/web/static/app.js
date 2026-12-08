@@ -603,8 +603,20 @@ function matchesFilter(n) {
   return hay.includes(text);
 }
 
-// Mesma regra do servidor (Action.allows); aqui só decide o que mostrar.
+// Tipos de workload em que cada operação de Kubernetes faz sentido (igual ao servidor).
+const KUBE_KINDS = {
+  "rollout-restart": ["deployment", "statefulset", "daemonset"],
+  scale: ["deployment", "statefulset"],
+  "delete-pod": ["deployment", "statefulset", "daemonset"],
+};
+
+// Mesma regra do servidor (Action.allows / allows_workload); aqui só decide o que mostrar.
+// `node` é um nó do inventário ou um alvo de workload (workloadTarget).
 function actionAllows(a, node) {
+  if (node.wl) {
+    if (a.os !== "kubernetes" || !(KUBE_KINDS[a.operation] || []).includes(node.wl.kind)) return false;
+    return !a.targets || a.targets.groups.includes(node.wl.group);
+  }
   if (a.os !== node.os) return false;
   if (!a.targets) return true;
   return a.targets.groups.includes(node.group) || a.targets.nodes.includes(node.name);
@@ -635,20 +647,29 @@ function matchedAlerts(action, firing) {
   return [...firing].filter((name) => (action.alerts || []).some((p) => alertMatches(p, name)));
 }
 
-// Runbooks que declaram resolver algum alerta disparado neste nó. Os que verificam o
-// resultado vêm primeiro, depois os de menor risco.
+function targetAlerts(t) {
+  return (t.wl ? t.wl.alerts : nodeHealth(t.name).alerts) || [];
+}
+
+// Runbooks do formulário: recriar pod fica de fora (o botão está em cada pod).
+function formActions(t) {
+  return state.actions.filter((a) => actionAllows(a, t) && a.operation !== "delete-pod");
+}
+
+// Runbooks que declaram resolver algum alerta disparado neste nó (ou workload). Os que
+// verificam o resultado vêm primeiro, depois os de menor risco.
 function suggestedRunbooks(node) {
-  const firing = new Set((nodeHealth(node.name).alerts || []).filter((a) => a.state === "firing").map((a) => a.name));
+  const firing = new Set(targetAlerts(node).filter((a) => a.state === "firing").map((a) => a.name));
   if (!firing.size) return [];
-  return state.actions
-    .filter((a) => actionAllows(a, node) && matchedAlerts(a, firing).length > 0)
+  return formActions(node)
+    .filter((a) => matchedAlerts(a, firing).length > 0)
     .sort((a, b) => Number(Boolean(b.verify)) - Number(Boolean(a.verify)) || RISK_ORDER[a.risk] - RISK_ORDER[b.risk]);
 }
 
 function verifyText(v) {
   if (!v) return null;
   const target = v.expect === "up" ? "volta a responder" : "volta a verde";
-  return `depois de rodar, o painel confere se o nó ${target} (até ${v.timeout_s} s)`;
+  return `depois de rodar, o painel confere se o alvo ${target} (até ${v.timeout_s} s)`;
 }
 
 function nodeIcon(n, lg = false) {
@@ -1042,8 +1063,36 @@ function itemLabel(key) {
 function indexWorkloads() {
   state.workloads = new Map();
   for (const c of state.health?.clusters || []) {
-    for (const w of c.workloads) state.workloads.set(w.id, { ...w, cluster: c.name });
+    for (const w of c.workloads) state.workloads.set(w.id, { ...w, cluster: c.name, cluster_actions: Boolean(c.actions) });
   }
+}
+
+// Alvo de runbook a partir de um workload: o id vai como nome do alvo e o servidor confere
+// tudo de novo (cluster, namespace liberado, workload no retrato atual, permissão).
+function workloadTarget(w) {
+  return { name: w.id, label: `${w.namespace}/${w.name}`, wl: w };
+}
+
+function selectedTarget() {
+  if (!isWorkload(state.selected)) return selectedNode();
+  const w = workloadOf(state.selected);
+  return w ? workloadTarget(w) : null;
+}
+
+const targetLabel = (t) => t.label || t.name;
+
+// Alvo de uma execução em texto: workload vira namespace/nome (o id completo fica no title).
+function targetText(id) {
+  if (!isWorkload(id)) return id;
+  const [, ns, , name] = id.split("/");
+  return `${ns}/${name}`;
+}
+
+// Por que o workload não tem ações (ou null se tem).
+function workloadNoActions(w) {
+  if (state.me.read_only) return "Painel em modo só leitura: execução desligada no servidor.";
+  if (!w.cluster_actions) return "Cluster só leitura: o inventário não liga ações nele (falta credential no cluster).";
+  return null;
 }
 
 function matchesWorkload(w) {
@@ -1197,7 +1246,7 @@ async function loadWorkloadDetail(id) {
   if (seq !== wlDetail.seq) return; // uma resposta mais nova já chegou
   wlDetail.id = id;
   wlDetail.data = data;
-  if (state.selected === id) renderWorkloadPanel();
+  if (state.selected === id) renderWorkloadHealth();
 }
 
 const fmtCores = (v) => (v === null || v === undefined ? "-" : v < 1 ? `${Math.round(v * 1000)}m` : v.toFixed(2));
@@ -1218,8 +1267,10 @@ function containerState(c) {
   return [el("span", { class: "c-state" }, now), last ? el("span", { class: "c-last" }, `último término: ${c.last_terminated_reason}`) : null];
 }
 
-function podsBlock(data) {
+function podsBlock(data, target) {
   if (!data) return [el("p", { class: "muted" }, "Carregando pods...")];
+  const w = target?.wl;
+  const recreate = w && !workloadNoActions(w) ? state.actions.find((a) => a.operation === "delete-pod" && actionAllows(a, target)) : null;
   if (data.error) return [el("p", { class: "muted" }, data.error)];
   const parts = [el("h3", { class: "subhead" }, `Pods (${data.pod_count})`)];
   if (data.pods.length < data.pod_count) parts.push(el("p", { class: "muted" }, `Mostrando ${data.pods.length}, os com problema primeiro.`));
@@ -1229,7 +1280,20 @@ function podsBlock(data) {
       el(
         "div",
         { class: `pod${bad ? " pod-bad" : ""}` },
-        el("div", { class: "pod-head" }, el("strong", {}, p.name), el("span", { class: "alert-meta" }, [p.phase, p.node ? `nó ${p.node}` : null].filter(Boolean).join(" · "))),
+        el(
+          "div",
+          { class: "pod-head" },
+          el("strong", {}, p.name),
+          el("span", { class: "alert-meta" }, [p.phase, p.node ? `nó ${p.node}` : null].filter(Boolean).join(" · ")),
+          recreate
+            ? el(
+                "button",
+                { type: "button", class: "btn btn-sm pod-recreate", title: recreate.title, onclick: () => openConfirm(target, recreate, { pod: p.name }) },
+                icon("refresh"),
+                "Recriar",
+              )
+            : null,
+        ),
         p.containers.length
           ? el(
               "table",
@@ -1258,19 +1322,44 @@ function podsBlock(data) {
   return parts;
 }
 
+// Painel inteiro do workload (ao selecionar). As atualizações seguintes redesenham só a
+// saúde (renderWorkloadHealth), para não apagar o que o operador está preenchendo.
 function renderWorkloadPanel() {
-  const id = state.selected;
-  const w = workloadOf(id);
+  const w = workloadOf(state.selected);
   $("#panel-empty").hidden = true;
   $("#panel-content").hidden = false;
-  $("#form-run").hidden = true;
   $("#panel-marks").hidden = true;
   $("#panel-links").hidden = true;
-  $("#panel-suggest").replaceChildren();
-  $("#panel-runs").replaceChildren();
+  const form = $("#form-run");
   const noactions = $("#panel-noactions");
-  noactions.hidden = false;
-  noactions.textContent = "Kubernetes em modo só leitura: ações (reiniciar rollout, escalar) chegam numa próxima versão.";
+  form.hidden = true;
+  noactions.hidden = true;
+  $("#run-nocred").hidden = true;
+  if (w) {
+    const target = workloadTarget(w);
+    renderNodeRuns(target);
+    const why = workloadNoActions(w);
+    const available = why ? [] : formActions(target);
+    if (available.length) {
+      const select = $("#run-action");
+      const previous = select.value;
+      select.replaceChildren(...available.map((a) => el("option", { value: a.id }, a.title)));
+      if (available.some((a) => a.id === previous)) select.value = previous;
+      form.hidden = false;
+      renderActionFields();
+    } else if (state.me.role !== "reader") {
+      noactions.hidden = false;
+      noactions.textContent = why || "Nenhuma ação disponível para você neste workload.";
+    }
+  } else {
+    $("#panel-runs").replaceChildren();
+  }
+  renderWorkloadHealth();
+}
+
+function renderWorkloadHealth() {
+  const id = state.selected;
+  const w = workloadOf(id);
   $("#panel-icon").replaceChildren(el("span", { class: `node-icon st-${w?.status || "unknown"} lg` }, icon("kube")));
   if (!w) {
     $("#panel-title").textContent = id.split("/").pop();
@@ -1278,8 +1367,10 @@ function renderWorkloadPanel() {
     renderStatusBanner({ status: "unknown", reasons: ["não aparece mais na última leitura do cluster"] });
     $("#panel-health").replaceChildren();
     $("#panel-details").replaceChildren();
+    $("#panel-suggest").replaceChildren();
     return;
   }
+  const target = workloadTarget(w);
   $("#panel-title").textContent = w.name;
   $("#panel-tags").replaceChildren(
     el("span", { class: "chip" }, WORKLOAD_KIND[w.kind] || w.kind),
@@ -1288,7 +1379,9 @@ function renderWorkloadPanel() {
   );
   renderStatusBanner(w);
   const detail = wlDetail.id === id ? wlDetail.data : null;
-  $("#panel-health").replaceChildren(...alertsBlock(w.alerts || []), ...podsBlock(detail));
+  $("#panel-health").replaceChildren(...alertsBlock(w.alerts || []), ...podsBlock(detail, target));
+  if (workloadNoActions(w)) $("#panel-suggest").replaceChildren();
+  else renderSuggest(target);
   const rows = [
     ["Cluster", w.cluster],
     ["Namespace", w.namespace],
@@ -1676,7 +1769,7 @@ function renderSuggest(node) {
   const box = $("#panel-suggest");
   const list = state.me.role === "reader" ? [] : suggestedRunbooks(node);
   if (!list.length) return box.replaceChildren();
-  const firing = new Set((nodeHealth(node.name).alerts || []).filter((a) => a.state === "firing").map((a) => a.name));
+  const firing = new Set(targetAlerts(node).filter((a) => a.state === "firing").map((a) => a.name));
   box.replaceChildren(
     el(
       "div",
@@ -1715,11 +1808,13 @@ function commandBlock(text, label = "Comando") {
 let previewSeq = 0;
 async function showPreview(box, node, action, params) {
   const seq = ++previewSeq;
-  box.replaceChildren(commandBlock("montando o comando no servidor…", "Comando que vai rodar"));
+  // Kubernetes: o painel chama a API do cluster; o kubectl é só a forma legível do que acontece
+  const label = action.os === "kubernetes" ? "O que vai ser feito (equivalente em kubectl)" : "Comando que vai rodar";
+  box.replaceChildren(commandBlock("montando no servidor…", label));
   try {
     const p = await api("/api/runs/preview", { method: "POST", body: { action: action.id, targets: [node.name], params } });
     if (seq !== previewSeq) return; // resposta velha (parâmetro mudou no meio)
-    box.replaceChildren(commandBlock(p.command, "Comando que vai rodar"));
+    box.replaceChildren(commandBlock(p.command, label));
   } catch (e) {
     if (seq !== previewSeq) return;
     box.replaceChildren(el("p", { class: "risk risk-medium" }, icon("alert"), el("span", {}, e.message)));
@@ -1738,11 +1833,12 @@ function quickRun(node, action) {
   openConfirm(node, action);
 }
 
-function openConfirm(node, action) {
-  state.confirm = { node: node.name, action: action.id };
+function openConfirm(node, action, params = {}) {
+  state.confirm = { target: node, action: action.id, params };
   $("#confirm-title").textContent = action.needs_approval ? "Pedir execução do runbook" : "Executar runbook";
   const rows = [
-    ["Nó", node.name],
+    node.wl ? ["Workload", `${targetLabel(node)} (${WORKLOAD_KIND[node.wl.kind] || node.wl.kind}, cluster ${node.wl.cluster})`] : ["Nó", node.name],
+    ...Object.entries(params).map(([k, v]) => [k === "pod" ? "Pod" : k, String(v)]),
     ["Runbook", action.title],
     ["Risco", RISK_LABEL[action.risk]],
     ["Aprovação", action.needs_approval ? "outra pessoa precisa aprovar antes de rodar" : "não precisa"],
@@ -1753,7 +1849,7 @@ function openConfirm(node, action) {
   parts.push(el("dl", { class: "details" }, rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])));
   const preview = el("div", { class: "cmd-preview" });
   parts.push(preview);
-  showPreview(preview, node, action, {});
+  showPreview(preview, node, action, params);
   if (node.credential_ok === false) {
     parts.push(el("p", { class: "risk risk-medium" }, icon("lock"), el("span", {}, "Este nó não tem credencial configurada: a execução vai falhar.")));
   }
@@ -1768,13 +1864,13 @@ $("#form-confirm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const c = state.confirm;
   const action = state.actions.find((a) => a.id === c?.action);
-  const node = state.inventory.nodes.find((n) => n.name === c?.node);
+  const node = c?.target;
   if (!action || !node) return $("#dlg-confirm").close();
   if (action.risk !== "low" && !$("#confirm-ack").checked) {
     flash("Confirme que entende o impacto da ação.", "warn");
     return;
   }
-  if (await submitRun(node, action, {})) $("#dlg-confirm").close();
+  if (await submitRun(node, action, c.params || {})) $("#dlg-confirm").close();
 });
 for (const id of ["#confirm-close", "#confirm-cancel"]) {
   $(id).addEventListener("click", () => $("#dlg-confirm").close());
@@ -1790,7 +1886,7 @@ async function submitRun(node, action, params) {
     if (run.status === "pending_approval") {
       msg = `${action.title}: pedido criado. Outra pessoa com permissão precisa aprovar (quem pede não pode aprovar o próprio pedido).`;
     } else {
-      msg = `${action.title} iniciada em ${node.name}.`;
+      msg = `${action.title} iniciada em ${targetLabel(node)}.`;
       if (action.verify) msg += " Depois o painel confere o resultado.";
     }
     flash(msg, "ok");
@@ -1807,7 +1903,7 @@ function renderNodeRuns(node) {
   const runs = state.runs.filter((r) => r.targets.includes(node.name)).slice(0, 3);
   if (!runs.length) return box.replaceChildren();
   box.replaceChildren(
-    el("h3", { class: "subhead" }, "Execuções recentes neste nó"),
+    el("h3", { class: "subhead" }, node.wl ? "Execuções recentes neste workload" : "Execuções recentes neste nó"),
     el(
       "div",
       { class: "node-runs" },
@@ -1966,7 +2062,7 @@ function updateRunPreview() {
   clearTimeout(previewTimer);
   const box = $("#run-preview");
   const action = currentAction();
-  const node = selectedNode();
+  const node = selectedTarget();
   if (!action || !node) return box.replaceChildren();
   const params = formParams(action);
   const missing = Object.entries(params).some(([, v]) => v === "" || Number.isNaN(v));
@@ -1983,7 +2079,7 @@ $("#run-params").addEventListener("input", updateRunPreview);
 $("#form-run").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const action = currentAction();
-  const node = selectedNode();
+  const node = selectedTarget();
   if (!action || !node) return;
   if (action.risk !== "low" && !$("#run-confirm").checked) {
     flash("Confirme que entende o impacto da ação.", "warn");
@@ -2034,7 +2130,7 @@ function notifyVerifications(runs) {
     const v = r.verification;
     if (!v || seen[r.id] === undefined || seen[r.id] === v.result) continue;
     const [text, kind] = verifLabel(v);
-    const where = r.targets.join(", ");
+    const where = r.targets.map(targetText).join(", ");
     const secs = v.elapsed_s !== undefined ? ` (${Math.round(v.elapsed_s)} s)` : "";
     toast(`${actionTitle(r.action)} em ${where}: ${text}${secs}`, kind === "ok" ? "ok" : kind === "bad" ? "error" : "info", 9000);
   }
@@ -2073,8 +2169,8 @@ async function loadRuns() {
   notifyVerifications(runs);
   // runbook começou ou terminou num nó: o cartão ganha (ou perde) o anel
   if (activePhases() !== phasesBefore && !$("#view-main").hidden) renderMap({ animate: true });
-  const node = selectedNode();
-  if (node) renderNodeRuns(node);
+  const target = selectedTarget();
+  if (target) renderNodeRuns(target);
   const me = state.me.username;
   const canApprove = state.me.role !== "reader";
   let waitingMe = 0;
@@ -2101,7 +2197,7 @@ async function loadRuns() {
         { class: needsMe ? "needs-me" : "" },
         el("td", { class: "when" }, fmtAgo(r.created_at), el("small", {}, fmtTime(r.created_at))),
         el("td", {}, el("strong", {}, actionTitle(r.action)), el("small", { class: "muted block" }, r.action)),
-        el("td", {}, r.targets.join(", ")),
+        el("td", { title: r.targets.join(", ") }, r.targets.map(targetText).join(", ")),
         el("td", {}, r.requester || "", r.approver ? el("small", { class: "muted" }, ` · aprov. ${r.approver}`) : null),
         el("td", {}, el("div", { class: "status-wrap" }, runStatus(r.status), verifBadge(r.verification))),
         el("td", { class: "actions" }, buttons),
@@ -2145,7 +2241,11 @@ async function openRun(id) {
   if (Object.keys(run.params).length) {
     parts.push(el("p", {}, "Parâmetros: ", el("code", {}, JSON.stringify(run.params))));
   }
-  if (run.command) parts.push(commandBlock(run.command));
+  if (run.command) {
+    // runbook de cluster não roda comando: chama a API; o texto é o equivalente em kubectl
+    const kube = run.targets.some(isWorkload);
+    parts.push(commandBlock(run.command, kube ? "Equivalente em kubectl (o painel chamou a API do cluster)" : "Comando"));
+  }
   if (!run.output_visible) {
     parts.push(
       el(

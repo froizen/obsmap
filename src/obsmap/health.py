@@ -351,6 +351,8 @@ class HealthService:
                     "error": "sem dados do kube-state-metrics" if snap and snap.error else None,
                     "partial": bool(snap and snap.partial_errors),
                     "truncated": bool(snap and snap.truncated),
+                    # só diz se o inventário liga ações neste cluster (nunca qual credencial)
+                    "actions": cluster.credential is not None,
                     "workloads": workloads,
                 }
             )
