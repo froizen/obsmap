@@ -6,6 +6,16 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
+Kubernetes no mapa e na ação: o cluster aparece a partir do kube-state-metrics que o
+Prometheus já coleta, e o fluxo do produto vale para ele também. O alerta dispara, o workload
+fica amarelo, o painel sugere o runbook, o rollout restart roda pela API do cluster e o cartão
+volta a verde, tudo auditado.
+
+**Atenção, modo local do tutorial:** copie de novo o `examples/obsmap.env.local` para o
+`obsmap.env` (ganhou `OBSMAP_CREDENTIALS`, que liga as ações no cluster de exemplo).
+
 ### Kubernetes: leitura
 - Clusters no inventário (`clusters:`): namespaces em allowlist, cada um ligado a um grupo
   (as permissões dos nós valem para os workloads). Nenhum acesso novo ao cluster: tudo vem do
@@ -241,6 +251,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.6.0]: https://github.com/froizen/obsmap/releases/tag/v0.6.0
 [0.5.1]: https://github.com/froizen/obsmap/releases/tag/v0.5.1
 [0.5.0]: https://github.com/froizen/obsmap/releases/tag/v0.5.0
 [0.4.0]: https://github.com/froizen/obsmap/releases/tag/v0.4.0
