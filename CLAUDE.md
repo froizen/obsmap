@@ -9,20 +9,16 @@ seleciona o nó, roda um runbook aprovado, o nó volta a verde. Tudo auditado.
 
 ## Contexto e decisões já tomadas
 
-- Dono do projeto: profissional de DevOps/SRE com 4+ anos, atua em observabilidade
-  (Prometheus + Grafana; no trabalho, Zabbix + Grafana).
-- Objetivo principal: **portfólio e aprendizado** (segurança + observabilidade). Dinheiro é um bônus incerto.
-- Tempo: fins de semana. Trabalhar em 3 etapas de um fim de semana cada.
-- Reescrever **do zero**. Existiu um projeto anterior (painel de execução remota feito para uma empresa
-  real). Ele serviu só de referência de ideias. **Não copiar código, nomes, inventário nem textos dele**,
-  e não usar nenhum dado de empresa real. Usar inventário de exemplo.
-- Fonte de dados inicial: **Prometheus**, com demo reproduzível em docker-compose
-  (prometheus + node_exporters). Zabbix vem depois, atrás de uma interface de "datasource".
+- Projeto aberto, com foco em aprendizado e em boas práticas de segurança e observabilidade.
+- Código escrito do zero. Não usar código, nomes, inventário nem dados de nenhuma empresa real:
+  exemplos, demo e testes usam inventário fictício (`exemplo.com`, `.interno`, `web-01`...).
+- Fontes de dados: **Prometheus** e **Zabbix**, atrás de uma interface `Datasource`, com demo
+  reproduzível em docker-compose.
 - Stack: Python 3.12, FastAPI, asyncssh (Linux), pywinrm (Windows, WinRM sobre HTTPS por padrão),
-  frontend leve sem framework pesado (decidir ao começar), OpenTelemetry.
+  frontend em JavaScript puro (sem framework nem build), OpenTelemetry.
 - Fora de escopo por enquanto: terminal interativo (xterm.js), SaaS público multi-cliente,
   conexão a hosts que não estejam no inventário.
-- Distribuição pretendida: software **self-hosted** que cada pessoa roda na própria infra. Nunca um serviço
+- Distribuição: software **self-hosted** que cada pessoa roda na própria infra. Nunca um serviço
   hospedado que conecta em servidores de terceiros (viraria proxy de ataque e alvo permanente).
 
 ## Requisitos de segurança (não negociáveis)
@@ -43,46 +39,42 @@ seleciona o nó, roda um runbook aprovado, o nó volta a verde. Tudo auditado.
 11. Dependências com versão fixada, scan de vulnerabilidades no CI, usuário não-root no container.
 12. Chave de host SSH: TOFU registrado, mismatch recusa **antes** de enviar credencial.
 
-## Lições do projeto anterior (falhas a não repetir)
+## Falhas comuns que o projeto evita
 
-- Qualquer usuário logado executava qualquer comando em qualquer servidor; qualquer um apagava
-  comandos salvos de outro.
-- Senha dos servidores digitada no navegador e trafegando pelo painel; padrão sem HTTPS.
+Erros típicos de painéis de execução remota; cada um tem resposta nos requisitos acima.
+
+- Qualquer usuário logado executa qualquer comando em qualquer servidor, ou apaga o que é de outro.
+- Senha de servidor digitada no navegador e trafegando pelo painel; padrão sem HTTPS.
 - Sessão por cookie assinado sem estado: logout só limpa o cookie, cookie roubado vale até expirar.
-- Auditoria em `.jsonl` editável, criada com permissão 644, comando completo gravado (vaza segredo inline).
-- Histórico lia o arquivo de auditoria inteiro a cada requisição.
+- Auditoria em arquivo editável, legível por todos, com o comando completo (vaza segredo inline).
+- Histórico que lê o arquivo de auditoria inteiro a cada requisição.
 - Throttle de login só em memória (some a cada reinício).
 - Confirmação de "comando destrutivo" só no frontend.
 - WinRM em http por padrão (NTLM sem criptografia de transporte).
 
-## Plano em etapas
+## Etapas
 
-### Etapa 1: base segura
-- Estrutura do repositório, testes, CI, lint, pre-commit, container não-root.
-- Modelo de usuários, papéis e permissões; sessões no servidor; TOTP.
-- Auditoria com hash encadeado e verificador (`verify-audit`).
-- Inventário de exemplo (YAML ou JSON) e carregamento com validação.
-- Execução SSH e WinRM com limites, host key TOFU, cancelamento, sem senha em log.
-- Mapa/lista no frontend consumindo o inventário.
+Concluídas (detalhes no CHANGELOG):
 
-### Etapa 2: observabilidade
-- Interface `Datasource` e implementação Prometheus (API `/api/v1/query` e `/api/v1/alerts`).
-- Mapeamento nó do inventário -> label `instance` do Prometheus; status (up), CPU, memória, disco, alertas ativos.
-- Mapa vivo: cor e detalhe por nó, atualização por polling com cache ou SSE.
-- Demo reproduzível: `docker compose up` sobe prometheus + node_exporters + painel.
-- Instrumentar o próprio painel com OpenTelemetry (traces, métricas, logs estruturados) e documentar os SLOs.
+1. **Base segura:** usuários, papéis, sessões no servidor, TOTP, auditoria encadeada
+   (`verify-audit`), inventário validado, execução SSH/WinRM com limites e TOFU, CI e container
+   não-root.
+2. **Observabilidade:** `Datasource` Prometheus, mapa vivo (SSE), demo em docker-compose,
+   o próprio painel instrumentado com OpenTelemetry e SLOs documentados.
+3. **Ação a partir do alerta:** runbooks em YAML (parâmetros tipados, risco, aprovação,
+   verificação pós-execução), runbook sugerido pelo alerta, Zabbix como segunda fonte.
 
-### Etapa 3: ação a partir do alerta
-- Runbooks em YAML: parâmetros tipados, alvos permitidos, nível de risco, aprovação, verificação pós-execução.
-- Botão de executar runbook direto no nó em alerta; confirmação e auditoria.
-- Verificação: depois do runbook, reconsultar o datasource e mostrar se o nó voltou a verde.
-- Interface Zabbix (API JSON-RPC) como segunda fonte de dados.
+Depois: modo só leitura e piloto no notebook, imports de inventário (Zabbix e Prometheus),
+"estou vendo" e manutenção, atalhos, comando visível antes de executar.
+
+Próxima (roadmap no README): **Kubernetes**, primeiro só leitura a partir do kube-state-metrics,
+depois ações pela API (rollout restart, escalar, recriar pod).
 
 ## Critério de sucesso
 
-- Vídeo de 2 minutos: alerta, nó vermelho, runbook, nó verde.
-- Repositório que o dono consiga explicar com confiança em entrevista, com README e decisões de segurança documentadas.
-- Duas ou três pessoas de TI testam e dão retorno. Isso decide se vale continuar como produto.
+- Vídeo curto do fluxo: alerta, nó vermelho, runbook, nó verde (workflow "Vídeo da demo").
+- Repositório fácil de explicar, com README e decisões de segurança documentadas.
+- Pessoas de TI testam e dão retorno; isso orienta o que vem depois.
 
 ## Como trabalhar
 

@@ -72,7 +72,7 @@ a auditoria.
   está ali.
 - Não mostre o arquivo `credentials.demo.yaml` nem os volumes de chave. Mesmo sendo da demo,
   é bom hábito não mostrar credencial em vídeo.
-- Legendas ajudam muito em vídeo de portfólio, porque muita gente assiste sem som.
+- Legendas ajudam muito em vídeo de apresentação, porque muita gente assiste sem som.
 - Se algo falhar ao vivo, `docker compose exec -u obsmap web-02 demo-svc restart node_exporter`
   devolve o nó ao normal.
 
