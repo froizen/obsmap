@@ -8,13 +8,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# correções de segurança do Debian publicadas depois da imagem base (libc, zlib, apt...)
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt .
 RUN pip install -r requirements.txt
+
+# Correções de segurança do Debian publicadas depois da imagem base (openssl, libc, zlib...).
+# O workflow Imagem passa um valor novo a cada build: sem isso, esta camada vinha do cache do
+# build e uma correção publicada depois dele não entrava (foi o que barrou a v0.5.0 no scan).
+ARG SECURITY_UPDATES=local
+RUN echo "atualizações de segurança: ${SECURITY_UPDATES}" \
+    && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY src ./src

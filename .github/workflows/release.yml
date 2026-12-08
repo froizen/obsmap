@@ -96,6 +96,8 @@ jobs:
           provenance: mode=max    # proveniência SLSA (de onde e como foi construída)
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # novo a cada execução: o `apt-get upgrade` do Dockerfile nunca vem do cache
+          build-args: SECURITY_UPDATES=${{ github.run_id }}
 
       - name: Confere que roda como não-root
         run: test "$(docker run --rm --entrypoint id "$IMAGE@${{ steps.build.outputs.digest }}" -u)" != "0"

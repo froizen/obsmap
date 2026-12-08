@@ -4,6 +4,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
+## [0.5.1] - 2026-12-08
+
+### Corrigido
+- Imagem: as correções de segurança do Debian (OpenSSL 3.5.10) não entravam na imagem
+  publicada, porque a camada do `apt-get upgrade` vinha do cache do build. O scan barrou a
+  publicação da 0.5.0 (sem assinatura nem release); agora essa camada é refeita a cada build.
+
 ## [0.5.0] - 2026-12-08
 
 Pronto para mostrar com os dados da sua empresa sem pedir nada a ninguém: o piloto roda no
@@ -200,6 +207,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.5.1]: https://github.com/froizen/obsmap/releases/tag/v0.5.1
 [0.5.0]: https://github.com/froizen/obsmap/releases/tag/v0.5.0
 [0.4.0]: https://github.com/froizen/obsmap/releases/tag/v0.4.0
 [0.3.0]: https://github.com/froizen/obsmap/releases/tag/v0.3.0
