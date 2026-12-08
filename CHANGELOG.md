@@ -8,6 +8,7 @@ entre versões menores, e ficam marcadas aqui.
 
 ### Projeto
 - Licença **Apache-2.0**, `SECURITY.md` (relato privado de vulnerabilidade) e `CONTRIBUTING.md`.
+- Arquivo `NOTICE` (autoria, mantido em redistribuições) e GIF da demo no topo do README.
 - README reorganizado: por onde começar, o que o obsmap é e não é, roadmap (Kubernetes).
 - `obsmap --version`.
 

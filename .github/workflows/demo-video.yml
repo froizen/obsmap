@@ -66,10 +66,11 @@ jobs:
         if: success()
         working-directory: e2e/demo-video
         run: |
-          # trecho entre as marcas gravadas pelo script, 3x mais rápido, 12 fps, 960 px
+          # trecho entre as marcas gravadas pelo script, 3x mais rápido, 4 fps, 880 px, 96 cores:
+          # uns 4-5 MB, leve o bastante para o topo do README (docs/img/obsmap-demo.gif)
           read start end < <(python3 -c 'import json; m=json.load(open("marcas.json")); print(max(0, m["incidente"]-1), m["verde"]+4)')
-          vf="setpts=PTS/3,fps=12,scale=960:-1:flags=lanczos,split[a][b]"
-          vf="$vf;[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer"
+          vf="setpts=PTS/3,fps=4,scale=880:-1:flags=lanczos,split[a][b]"
+          vf="$vf;[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none"
           ffmpeg -loglevel error -y -ss "$start" -to "$end" -i obsmap-demo.webm -vf "$vf" obsmap-demo.gif
           ls -la obsmap-demo.gif
       - name: Auditoria íntegra depois da gravação

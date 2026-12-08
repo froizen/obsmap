@@ -1,0 +1,10 @@
+obsmap
+Copyright 2026 Gabriel Martins (@froizen, https://github.com/froizen)
+
+Este produto inclui software desenvolvido em https://github.com/froizen/obsmap,
+licenciado sob a Apache License, Version 2.0 (arquivo LICENSE).
+
+Os ícones de Grafana e Prometheus em src/obsmap/web/static/icons.js vêm do projeto
+Simple Icons (https://simpleicons.org), sob a licença CC0 1.0. As marcas Grafana,
+Prometheus e Zabbix pertencem aos respectivos donos e são usadas só para identificar
+as ferramentas integradas.

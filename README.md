@@ -12,7 +12,10 @@ aprovação em duas pessoas e auditoria encadeada por hash.
 Software **self-hosted**: cada equipe roda na própria infra. Não é um serviço hospedado que
 conecta em servidores de terceiros.
 
-![Mapa com web-02 fora do ar e o runbook sugerido no painel do nó](docs/img/mapa.png)
+![Demonstração: web-02 cai, fica vermelho, o operador roda o runbook sugerido e o nó volta a verde](docs/img/obsmap-demo.gif)
+
+*Gravado sozinho pelo CI a partir da demo real (acelerado 3x): o coletor do web-02 para, o alerta
+dispara, o runbook roda por SSH e o painel confere no Prometheus que o nó voltou a verde.*
 
 ## Por onde começar
 
@@ -34,9 +37,11 @@ conecta em servidores de terceiros.
 4. **Nó volta a verde.** Depois de executar, o painel reconsulta a fonte de dados até o nó
    normalizar (ou até o prazo) e marca a execução como *voltou a verde* ou *não normalizou*.
 
-| Confirmação antes de executar | Execuções, aprovação e verificação |
+| Mapa com o nó em alerta | Confirmação antes de executar |
 |---|---|
-| ![Diálogo de confirmação do runbook](docs/img/confirmar.png) | ![Lista de execuções com aprovação pendente e "voltou a verde"](docs/img/execucoes.png) |
+| ![Mapa com web-02 fora do ar e o runbook sugerido no painel do nó](docs/img/mapa.png) | ![Diálogo de confirmação do runbook](docs/img/confirmar.png) |
+
+![Lista de execuções com aprovação pendente e "voltou a verde"](docs/img/execucoes.png)
 
 Antes de rodar, o painel mostra o **comando exato** que vai executar, montado no servidor. Quem
 acompanha o nó vê o que rodou e o resultado; a saída fica só para quem pode executar.
@@ -309,4 +314,11 @@ e2e/            testes no navegador (Playwright) contra a demo Docker
 - Retorno, bug ou ideia: abra uma issue. Para código, veja [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Vulnerabilidade:** não abra issue pública; siga o [SECURITY.md](SECURITY.md).
 - Histórico de versões: [CHANGELOG.md](CHANGELOG.md).
-- Licença: [Apache-2.0](LICENSE).
+- Licença: [Apache-2.0](LICENSE). Quem redistribuir o obsmap, ou um trabalho derivado, precisa
+  manter a licença e o aviso do arquivo [NOTICE](NOTICE). A licença não dá direito de usar o
+  nome "obsmap" (seção 6): um fork deve usar outro nome e não se apresentar como o projeto
+  original.
+
+## Autor
+
+Criado e mantido por **Gabriel Martins** ([@froizen](https://github.com/froizen)).
