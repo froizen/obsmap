@@ -20,3 +20,8 @@ demo-video/
 deploy/producao/config/
 deploy/producao/secrets/
 deploy/producao/backups/
+# Piloto no notebook: inventário gerado e segredos (as pastas existem, o conteúdo não sobe)
+deploy/piloto/config/*
+deploy/piloto/secrets/*
+!deploy/piloto/config/.gitkeep
+!deploy/piloto/secrets/.gitkeep

@@ -429,6 +429,22 @@ serviço (systemd, Docker, Kubernetes). As variáveis estão no [README](../READ
    - O comando **só lê** o Zabbix e **só grava o arquivo** (não sobrescreve sem `--force`;
      `-` imprime na tela). Revise antes de apontar `OBSMAP_INVENTORY` para ele: o inventário
      é a allowlist do painel. Rodar de novo gera outro arquivo, sem mesclar.
+
+   Com Prometheus, o mesmo a partir dos alvos que ele coleta (precisa de
+   `OBSMAP_PROMETHEUS_URL`):
+
+   ```bash
+   obsmap import-prometheus inventario.yaml --job node
+   ```
+
+   - Um nó por alvo de `up`. `--job` (curinga `*`, pode repetir) escolhe quais jobs entram; o
+     resumo no fim lista os jobs encontrados, para você escolher. O grupo do mapa é o `job`, ou
+     outro label com `--group-label` (ex.: `team`, `env`).
+   - O nome do nó é o host do alvo (`srv-web-01:9100` vira `srv-web-01`, ou o `nodename` do
+     node_exporter) e `labels.instance` guarda o valor exato. Windows sai do
+     `windows_os_info`; a distro, do `node_os_info`.
+   - O mesmo host em dois jobs (node_exporter e blackbox, por exemplo) vira dois nós: filtre
+     com `--job`. As mesmas regras de revisão do import do Zabbix valem aqui.
    - **Prometheus:** `labels.instance` precisa ser **exatamente** o label `instance` do alvo (ex.:
      `srv-web-01:9100`). Se você usa outro label, defina `OBSMAP_PROMETHEUS_INSTANCE_LABEL`.
      Sem node_exporter? Veja [consultas próprias](#sem-node_exporter-consultas-próprias).

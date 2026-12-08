@@ -19,11 +19,13 @@ no vídeo); a sessão é então reaproveitada no contexto gravado. No CI, o work
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +38,14 @@ from conftest import DEMO_DIR, URL, compose
 OUT = Path(os.environ.get("OBSMAP_DEMO_OUT", "demo-video"))
 THEME = os.environ.get("OBSMAP_DEMO_THEME", "dark")
 SIZE = {"width": 1440, "height": 900}
+# segundos do vídeo em que cada momento acontece: o workflow recorta o GIF do README daqui
+MARKS: dict[str, float] = {}
+_T0 = [0.0]
+
+
+def mark(name: str) -> None:
+    MARKS[name] = round(time.monotonic() - _T0[0], 1)
+
 
 # Legenda e cursor desenhados na página. Estilo só via CSSOM (el.style), que a CSP do painel
 # permite: o vídeo mostra o painel com a CSP de produção, sem bypass.
@@ -183,6 +193,7 @@ def scenes(page: Any, operator_page: Any) -> None:
     page.wait_for_timeout(2500)
     compose("exec", "-T", "-u", "obsmap", "web-02", "demo-svc", "stop", "node_exporter")
     point(page, web02, 0)
+    mark("incidente")
     expect(web02).to_have_class(status_class("down"), timeout=60_000)
     caption(page, "web-02 ficou vermelho", "o Prometheus não consegue mais coletar (up = 0)", 4000)
 
@@ -240,6 +251,7 @@ def scenes(page: Any, operator_page: Any) -> None:
     expect(run.locator(".verif-ok")).to_be_visible(timeout=150_000)
     expect(web02).to_have_class(status_class("ok"), timeout=30_000)
     caption(page, "Voltou a verde", "verificado no Prometheus, não só “o comando terminou”")
+    mark("verde")
     point(page, run.locator(".verif-ok"), 3500)
     point(page, web02, 3000)
 
@@ -312,6 +324,7 @@ def main() -> int:
         )
         rec.add_init_script(OVERLAY)
         page = rec.new_page()
+        _T0[0] = time.monotonic()  # o vídeo começa com a página
         ok = False
         try:
             scenes(page, op_page)
@@ -325,6 +338,7 @@ def main() -> int:
                 final = OUT / ("obsmap-demo.webm" if ok else "obsmap-demo-falhou.webm")
                 Path(video.path()).replace(final)
                 print(f"vídeo: {final}")
+                (OUT / "marcas.json").write_text(json.dumps(MARKS), encoding="utf-8")
     return 0 if ok else 1
 
 

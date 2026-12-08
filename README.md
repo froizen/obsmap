@@ -32,6 +32,10 @@ e o painel lendo as duas fontes. O roteiro do vídeo de 2 minutos está em
 [docs/roteiro-video.md](docs/roteiro-video.md), e o workflow manual **Vídeo da demo** grava esse
 fluxo no CI, com legendas, a partir da demo real (`e2e/gravar_demo.py`).
 
+Para mostrar com os dados da **sua** empresa sem pedir nada a ninguém: o
+[piloto no notebook](docs/producao.md#piloto-no-notebook-em-5-minutos) lê o Prometheus que já
+existe, monta o inventário a partir dos alvos dele e não executa nada.
+
 ## Por que segurança é o centro do projeto
 
 Um painel que executa comandos em servidores é, por definição, um alvo valioso. Os erros comuns
@@ -161,6 +165,7 @@ Para usar na demo sem build: `export OBSMAP_IMAGE=ghcr.io/froizen/obsmap:main`, 
 | `obsmap check-datasource` | consulta Prometheus/Zabbix uma vez e mostra o status de cada nó |
 | `obsmap check-notify` | manda uma notificação de teste para cada canal configurado |
 | `obsmap import-zabbix ARQUIVO [--hostgroup 'Infra/*'] [--strip-prefix 'Infra/']` | gera um inventário a partir dos hosts do Zabbix (só lê; você revisa) |
+| `obsmap import-prometheus ARQUIVO [--job node] [--group-label team]` | gera um inventário a partir dos alvos do Prometheus (só lê; você revisa) |
 | `obsmap serve [--ssl-certfile/--ssl-keyfile \| --behind-proxy]` | sobe o painel |
 
 ## Configuração (variáveis de ambiente)

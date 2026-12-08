@@ -47,6 +47,50 @@ def reset() -> None:
         _since.clear()
 
 
+# Para o `obsmap import-prometheus`: séries "cruas" com os labels que um Prometheus de
+# verdade teria (job; ID da distro do node_exporter; windows_os_info no windows_exporter).
+DISTRO = {
+    "web-01": "ubuntu",
+    "web-02": "debian",
+    "db-01": "rocky",
+    "app-01": "rocky",
+    "cache-01": "alpine",
+}
+
+
+def _info(query: str) -> dict[str, Any] | None:
+    now = datetime.now(UTC).timestamp()
+    result = []
+    with _lock:
+        for inst in _state:
+            host = inst.split(":")[0]
+            windows = inst.endswith(":9182")
+            labels: dict[str, str] | None = None
+            if query == "up":
+                labels = {
+                    "__name__": "up",
+                    "instance": inst,
+                    "job": "windows" if windows else "node",
+                }
+            elif query == "node_os_info" and host in DISTRO:
+                labels = {"__name__": query, "instance": inst, "job": "node", "id": DISTRO[host]}
+            elif query == "node_uname_info" and not windows:
+                labels = {"__name__": query, "instance": inst, "job": "node", "nodename": host}
+            elif query == "windows_os_info" and windows:
+                labels = {
+                    "__name__": query,
+                    "instance": inst,
+                    "job": "windows",
+                    "product": "Microsoft Windows Server 2022 Standard",
+                }
+            if labels:
+                value = str(_state[inst]["up"]) if query == "up" else "1"
+                result.append({"metric": labels, "value": [now, value]})
+    if query not in {"up", "node_os_info", "node_uname_info", "windows_os_info"}:
+        return None
+    return {"status": "success", "data": {"resultType": "vector", "result": result}}
+
+
 def _instance(short: str) -> str | None:
     return next((k for k in _state if k == short or k.split(":")[0] == short), None)
 
@@ -145,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = [p for p in url.path.split("/") if p]
         if url.path == "/api/v1/query":
             query = parse_qs(url.query).get("query", [""])[0]
-            return self._json(200, _vector(_which(query)))
+            return self._json(200, _info(query) or _vector(_which(query)))
         if url.path == "/api/v1/query_range":
             params = parse_qs(url.query)
             return self._json(200, _matrix(_which(params.get("query", [""])[0]), params))

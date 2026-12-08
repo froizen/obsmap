@@ -6,6 +6,12 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+### Piloto
+- **Piloto no notebook** (`deploy/piloto`): só leitura, lendo o Prometheus que a empresa já
+  tem, em `https://localhost:9443`, sem VM, DNS nem certificado. Testado no CI (job `piloto`).
+- `obsmap import-prometheus`: inventário a partir dos alvos do Prometheus (filtro por job,
+  grupo por qualquer label, Windows e distro detectados), como o `import-zabbix`.
+
 ### Fontes de dados
 - Consultas do Prometheus configuráveis por métrica (`OBSMAP_PROMETHEUS_QUERY_UP`, `_CPU`,
   `_MEMORY`, `_DISK`): o mapa funciona **sem node_exporter**, por exemplo com "no ar" vindo do

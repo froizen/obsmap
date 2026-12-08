@@ -62,6 +62,16 @@ jobs:
             ffmpeg -loglevel error -y -i "$f" -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart "${f%.webm}.mp4"
           done
           ls -la
+      - name: GIF para o README (do nó vermelho ao verde, acelerado)
+        if: success()
+        working-directory: e2e/demo-video
+        run: |
+          # trecho entre as marcas gravadas pelo script, 3x mais rápido, 12 fps, 960 px
+          read start end < <(python3 -c 'import json; m=json.load(open("marcas.json")); print(max(0, m["incidente"]-1), m["verde"]+4)')
+          vf="setpts=PTS/3,fps=12,scale=960:-1:flags=lanczos,split[a][b]"
+          vf="$vf;[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer"
+          ffmpeg -loglevel error -y -ss "$start" -to "$end" -i obsmap-demo.webm -vf "$vf" obsmap-demo.gif
+          ls -la obsmap-demo.gif
       - name: Auditoria íntegra depois da gravação
         working-directory: deploy/demo
         run: docker compose exec -T painel obsmap verify-audit
@@ -73,6 +83,7 @@ jobs:
           path: |
             e2e/demo-video/*.webm
             e2e/demo-video/*.mp4
+            e2e/demo-video/*.gif
           if-no-files-found: ignore
           retention-days: 30
       - name: Logs em caso de falha

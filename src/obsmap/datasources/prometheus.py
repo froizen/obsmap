@@ -110,6 +110,18 @@ class PrometheusDatasource:
             raise DatasourceError(f"resposta sem sucesso em {path}")
         return payload.get("data")
 
+    async def series(self, promql: str) -> list[dict[str, str]]:
+        """Labels de cada série de uma consulta instantânea (usado pelo import-prometheus)."""
+        data = await self._get("/api/v1/query", {"query": promql})
+        if not isinstance(data, dict) or data.get("resultType") != "vector":
+            raise DatasourceError("consulta não devolveu um vetor")
+        out: list[dict[str, str]] = []
+        for item in data.get("result", []):
+            metric = item.get("metric") if isinstance(item, dict) else None
+            if isinstance(metric, dict):
+                out.append({str(k): str(v) for k, v in metric.items()})
+        return out
+
     async def query(self, promql: str) -> dict[str, float]:
         """Executa uma consulta instantânea e devolve {valor do label instance: valor}."""
         data = await self._get("/api/v1/query", {"query": promql})

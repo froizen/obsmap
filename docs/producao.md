@@ -145,6 +145,45 @@ O início do painel fica na auditoria com `"read_only": true`, e a interface mos
 **só leitura** no topo. Para ligar a execução depois, basta tirar a variável, configurar
 runbooks e credenciais e reiniciar.
 
+### Piloto no notebook em 5 minutos
+
+Antes de pedir VM, DNS ou certificado para alguém: rode no seu notebook, lendo o Prometheus
+que a empresa já tem, e mostre o mapa. Precisa só de Docker, deste repositório e da URL do
+Prometheus (que o seu navegador já acessa). O painel fica em `https://localhost:9443`,
+publicado só em `127.0.0.1`: ninguém da rede acessa o seu notebook.
+
+```bash
+cd deploy/piloto
+cp obsmap.env.exemplo obsmap.env       # edite OBSMAP_PROMETHEUS_URL
+docker compose build
+
+# inventário a partir dos alvos do Prometheus: veja os jobs no resumo e filtre com --job
+docker compose run --rm -T --no-deps painel obsmap import-prometheus - --job node > config/inventory.yaml
+
+docker compose up -d
+docker compose exec -it painel obsmap create-user admin --role admin --groups '*'
+```
+
+Abra https://localhost:9443. O certificado vem da CA interna do Caddy, então o navegador
+avisa uma vez: aceite. No primeiro login, cadastre o MFA.
+
+- **Conferir a leitura:** `docker compose exec painel obsmap check-datasource` mostra quantos
+  nós foram encontrados e as métricas de cada um.
+- **Prometheus com token ou CA interna:** grave o arquivo em `secrets/` e descomente
+  `OBSMAP_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` no `obsmap.env`. No Linux, o container lê como o
+  usuário 10001: `chmod 644 secrets/*` (o notebook é seu) ou `sudo chown 10001 secrets/*`.
+- **Prometheus só acessível do notebook** (port-forward, túnel): use
+  `OBSMAP_PROMETHEUS_URL=http://host.docker.internal:9090`.
+- **Sem node_exporter:** veja as [consultas próprias](tutorial.md#sem-node_exporter-consultas-próprias)
+  (ex.: "no ar" pelo blackbox_exporter).
+- **Com Zabbix:** `import-zabbix` no lugar do `import-prometheus`, com `OBSMAP_ZABBIX_URL` e o
+  token em `secrets/`.
+- O inventário gerado e os segredos ficam em `config/` e `secrets/`, que o git ignora.
+- Para encerrar: `docker compose down` (os usuários e a auditoria ficam no volume; `down -v`
+  apaga tudo).
+
+O mesmo fluxo roda no CI a cada push (job `piloto`), contra um Prometheus falso.
+
 ## TV do NOC (parede)
 
 A **parede** é o mapa em tela cheia para a TV da sala de operação: só leitura, com o que

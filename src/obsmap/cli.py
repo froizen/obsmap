@@ -342,6 +342,54 @@ def cmd_import_zabbix(args: argparse.Namespace) -> int:
     return asyncio.run(_import_zabbix(load_settings(), args))
 
 
+async def _import_prometheus(settings: Settings, args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from obsmap.datasources.base import DatasourceError
+    from obsmap.datasources.prometheus import PrometheusDatasource
+    from obsmap.prometheus_import import build_inventory, fetch_targets, render
+
+    if not settings.prometheus.url:
+        print("erro: defina OBSMAP_PROMETHEUS_URL", file=sys.stderr)
+        return 1
+    out = None if args.saida == "-" else Path(args.saida)
+    if out is not None and out.exists() and not args.force:
+        print(f"erro: {out} já existe (use --force para sobrescrever)", file=sys.stderr)
+        return 1
+    ds = PrometheusDatasource(settings.prometheus)
+    try:
+        targets, os_ids, windows, nodenames = await fetch_targets(ds)
+    except DatasourceError as exc:
+        print(f"erro ao consultar o Prometheus: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        await ds.aclose()
+    data, report = build_inventory(
+        targets, os_ids, windows, nodenames, args.job or ["*"], args.group_label
+    )
+    if not data["nodes"]:
+        print("nenhum alvo importado (confira --job e o label de instância)", file=sys.stderr)
+        return 1
+    text = render(data, settings.prometheus.url)
+    if out is None:
+        sys.stdout.write(text)
+    else:
+        out.write_text(text, encoding="utf-8")
+    log = sys.stderr  # o resumo vai para stderr: com `-`, stdout é só o YAML
+    jobs = ", ".join(f"{j or '(sem job)'} ({n})" for j, n in sorted(report.jobs.items()))
+    print(f"Prometheus: {report.targets_seen} alvos; jobs: {jobs}", file=log)
+    print(f"importados: {report.imported} nós em {len(data['groups'])} grupos", file=log)
+    if report.skipped_by_job:
+        print(f"fora do filtro --job: {report.skipped_by_job}", file=log)
+    if out is not None:
+        print(f"gravado em {out}: revise antes de apontar OBSMAP_INVENTORY para ele", file=log)
+    return 0
+
+
+def cmd_import_prometheus(args: argparse.Namespace) -> int:
+    return asyncio.run(_import_prometheus(load_settings(), args))
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -453,6 +501,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     z.add_argument("--force", action="store_true", help="sobrescreve o arquivo de saída")
     z.set_defaults(func=cmd_import_zabbix)
+
+    ip = sub.add_parser(
+        "import-prometheus",
+        help="gera um inventário a partir dos alvos do Prometheus (só lê; você revisa o arquivo)",
+    )
+    ip.add_argument("saida", help="arquivo YAML a criar, ou - para a saída padrão")
+    ip.add_argument(
+        "--job",
+        action="append",
+        metavar="PADRÃO",
+        help="só alvos destes jobs (curinga *, ex.: 'node'); pode repetir. Padrão: todos",
+    )
+    ip.add_argument(
+        "--group-label",
+        default="job",
+        metavar="LABEL",
+        help="label que vira o grupo do nó (ex.: team, env). Padrão: job",
+    )
+    ip.add_argument("--force", action="store_true", help="sobrescreve o arquivo de saída")
+    ip.set_defaults(func=cmd_import_prometheus)
 
     s = sub.add_parser("serve", help="sobe o painel")
     s.add_argument("--host", default="127.0.0.1")

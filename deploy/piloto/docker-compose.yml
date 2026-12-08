@@ -1,0 +1,78 @@
+# obsmap PILOTO: só leitura, no seu notebook, lendo o Prometheus (e/ou Zabbix) que já existe.
+# Não executa nada, não conecta em servidor nenhum e não precisa de DNS nem de VM.
+# Passo a passo: docs/producao.md#piloto-no-notebook-em-5-minutos. Resumo:
+#
+#   cp obsmap.env.exemplo obsmap.env        # URL do Prometheus (e token, se houver)
+#   docker compose build
+#   docker compose run --rm -T --no-deps painel obsmap import-prometheus - --job node > config/inventory.yaml
+#   docker compose up -d
+#   docker compose exec -it painel obsmap create-user admin --role admin --groups '*'
+#   # abra https://localhost:9443 (certificado da CA interna do Caddy: aceite o aviso)
+#
+# Monta a imagem a partir deste clone (não depende de imagem publicada). Só o Caddy publica
+# porta, e só em 127.0.0.1: ninguém da rede acessa o seu notebook.
+
+name: obsmap-piloto
+
+services:
+  painel:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: obsmap:piloto
+    restart: unless-stopped
+    env_file: obsmap.env
+    environment:
+      # fixos neste layout (o resto vem do obsmap.env)
+      OBSMAP_READ_ONLY: "true"
+      OBSMAP_INVENTORY: /config/inventory.yaml
+      OBSMAP_PUBLIC_URL: https://localhost:9443
+      OBSMAP_BEHIND_PROXY: "true"
+      OBSMAP_FORWARDED_ALLOW_IPS: 172.32.0.10   # apenas o Caddy pode dizer "isto veio por https"
+    volumes:
+      - ./config:/config:ro         # inventory.yaml (gerado pelo import, revisado por você)
+      - ./secrets:/secrets:ro       # token do Prometheus/Zabbix, se precisar
+      - piloto-data:/data           # usuários, sessões, auditoria
+    extra_hosts:
+      # Prometheus aberto só no notebook (ex.: port-forward): use http://host.docker.internal:9090
+      - host.docker.internal:host-gateway
+    networks:
+      edge:
+        ipv4_address: 172.32.0.20
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2.10.0-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9443:9443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks:
+      edge:
+        ipv4_address: 172.32.0.10
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]  # o binário do caddy tem essa file capability
+    depends_on:
+      painel:
+        condition: service_healthy
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.32.0.0/24
+
+volumes:
+  piloto-data: {}
+  caddy-data: {}

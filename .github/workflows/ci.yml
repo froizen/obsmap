@@ -187,3 +187,48 @@ jobs:
       - name: Derruba
         if: always()
         run: docker compose down -v
+
+  piloto:
+    # deploy/piloto: o que alguém roda no notebook para mostrar o mapa com o Prometheus da
+    # empresa. Aqui o "Prometheus da empresa" é o falso, rodando no runner (fora do compose).
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/piloto
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prometheus falso no runner (como o da empresa, fora do Docker)
+        working-directory: .
+        run: |
+          nohup python tools/fake_sources.py --only prometheus --host 0.0.0.0 > /tmp/fake.log 2>&1 &
+          for i in $(seq 1 20); do curl -s 'http://127.0.0.1:9099/api/v1/query?query=up' > /dev/null && break; sleep 1; done
+      - name: Configura, importa o inventário do Prometheus e sobe
+        run: |
+          printf 'OBSMAP_PROMETHEUS_URL=http://host.docker.internal:9099\nOBSMAP_HEALTH_INTERVAL=5\n' > obsmap.env
+          docker compose config --quiet
+          docker compose build
+          docker compose run --rm -T --no-deps painel obsmap import-prometheus - --job node > config/inventory.yaml
+          cat config/inventory.yaml
+          grep -q "instance: web-01:9100" config/inventory.yaml
+          docker compose up -d --wait --wait-timeout 120
+      - name: Painel no ar por HTTPS, lendo o Prometheus, em modo só leitura
+        run: |
+          curl -sk --fail https://localhost:9443/healthz
+          docker compose exec -T painel obsmap check-datasource | tee /tmp/check.txt
+          grep -q "ok: 5 de 5 nós encontrados" /tmp/check.txt
+          docker compose exec -T painel obsmap check-config | tee /tmp/config.txt
+          grep -q "modo só leitura" /tmp/config.txt
+          # a porta só existe em 127.0.0.1
+          docker compose port caddy 9443 | grep -q '^127.0.0.1:'
+      - name: Logs em caso de falha
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+          cat /tmp/fake.log || true
+      - name: Derruba
+        if: always()
+        run: docker compose down -v
