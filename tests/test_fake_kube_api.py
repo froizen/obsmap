@@ -127,3 +127,14 @@ def test_cluster_falso_aguenta_zero_replicas(cluster: dict[str, Any]) -> None:
         )
         == "checkout"
     )
+
+
+def test_sem_cryptography_a_api_falsa_so_avisa(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """O job piloto do CI roda o fake_sources.py com Python puro: nada pode cair por isso."""
+    _load("fake_prometheus")
+    sources = _load("fake_sources")
+    monkeypatch.setitem(sys.modules, "cryptography", None)  # import passa a falhar
+    assert sources._kube_api("127.0.0.1") is None
+    assert "DESLIGADA: falta a biblioteca cryptography" in capsys.readouterr().out

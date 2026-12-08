@@ -40,18 +40,32 @@ def _load(name: str) -> ModuleType:
     return mod
 
 
-def _kube_api(host: str) -> object:
-    """API Kubernetes falsa (HTTPS), que mexe no cluster do Prometheus falso."""
+def _kube_api(host: str) -> object | None:
+    """API Kubernetes falsa (HTTPS), que mexe no cluster do Prometheus falso.
+
+    Opcional: sem a biblioteca `cryptography` (vem com o obsmap) ou com a porta ocupada, só
+    avisa. O Prometheus e o Zabbix falsos seguem só com a biblioteca padrão."""
     mod = _load("fake_kube_api")
     try:
         server = mod.serve(host, mod.PORT)
+    except ImportError:
+        print(
+            f"{'kubernetes':<10} falsa DESLIGADA: falta a biblioteca cryptography "
+            "(rode com o Python do obsmap, ex.: .venv)",
+            flush=True,
+        )
+        return None
     except OSError as exc:
-        raise SystemExit(
-            f"porta {mod.PORT} ocupada ({exc.strerror}). Já tem um falso rodando? "
-            "Feche o outro terminal (Ctrl+C) e rode de novo."
-        ) from None
+        print(
+            f"{'kubernetes':<10} falsa DESLIGADA: porta {mod.PORT} ocupada ({exc.strerror})",
+            flush=True,
+        )
+        return None
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"{'kubernetes':<10} falsa em https://{host}:{mod.PORT} (CA em tools/.fake-k8s/ca.pem)")
+    print(
+        f"{'kubernetes':<10} falsa em https://{host}:{mod.PORT} (CA em tools/.fake-k8s/ca.pem)",
+        flush=True,
+    )
     return server
 
 
@@ -79,8 +93,8 @@ def main() -> None:
             f"{kind:<10} falso em http://{args.host}:{port}  (controle: /control/down/web-02)",
             flush=True,
         )
-        if kind == "prometheus":
-            servers.append(_kube_api(args.host))
+        if kind == "prometheus" and (kube := _kube_api(args.host)) is not None:
+            servers.append(kube)
     print("Ctrl+C para sair.", flush=True)
     with contextlib.suppress(KeyboardInterrupt):
         threading.Event().wait()
