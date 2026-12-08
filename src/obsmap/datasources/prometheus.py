@@ -110,6 +110,23 @@ class PrometheusDatasource:
             raise DatasourceError(f"resposta sem sucesso em {path}")
         return payload.get("data")
 
+    async def vector(self, promql: str) -> list[tuple[dict[str, str], float]]:
+        """Consulta instantânea: (labels, valor) de cada série; NaN e infinito ficam de fora."""
+        data = await self._get("/api/v1/query", {"query": promql})
+        if not isinstance(data, dict) or data.get("resultType") != "vector":
+            raise DatasourceError("consulta não devolveu um vetor")
+        out: list[tuple[dict[str, str], float]] = []
+        for item in data.get("result", []):
+            metric = item.get("metric") if isinstance(item, dict) else None
+            try:
+                value = float(item["value"][1])
+            except (KeyError, IndexError, TypeError, ValueError):
+                continue
+            if not isinstance(metric, dict) or math.isnan(value) or math.isinf(value):
+                continue
+            out.append(({str(k): str(v) for k, v in metric.items()}, value))
+        return out
+
     async def series(self, promql: str) -> list[dict[str, str]]:
         """Labels de cada série de uma consulta instantânea (usado pelo import-prometheus)."""
         data = await self._get("/api/v1/query", {"query": promql})
@@ -192,27 +209,34 @@ class PrometheusDatasource:
             out[node.name] = row
         return out
 
-    async def alerts(self) -> dict[str, list[Alert]]:
+    async def active_alerts(self) -> list[tuple[dict[str, str], Alert]]:
+        """Alertas disparando ou pendentes, com os labels de cada um."""
         data = await self._get("/api/v1/alerts")
-        out: dict[str, list[Alert]] = {}
+        out: list[tuple[dict[str, str], Alert]] = []
         for raw in (data or {}).get("alerts", []):
             labels = raw.get("labels", {}) or {}
             ann = raw.get("annotations", {}) or {}
-            instance = labels.get(self.label)
             state = raw.get("state")
-            if instance is None or state not in ("firing", "pending"):
+            if state not in ("firing", "pending"):
                 continue
-            out.setdefault(instance, []).append(
-                Alert(
-                    name=str(labels.get("alertname", "?"))[:200],
-                    state=state,
-                    severity=str(labels.get("severity", "none"))[:50],
-                    summary=str(ann.get("summary", ""))[:500],
-                    description=str(ann.get("description", ""))[:1000],
-                    active_at=raw.get("activeAt"),
-                    source=self.name,
-                )
+            alert = Alert(
+                name=str(labels.get("alertname", "?"))[:200],
+                state=state,
+                severity=str(labels.get("severity", "none"))[:50],
+                summary=str(ann.get("summary", ""))[:500],
+                description=str(ann.get("description", ""))[:1000],
+                active_at=raw.get("activeAt"),
+                source=self.name,
             )
+            out.append(({str(k): str(v) for k, v in labels.items()}, alert))
+        return out
+
+    async def alerts(self) -> dict[str, list[Alert]]:
+        out: dict[str, list[Alert]] = {}
+        for labels, alert in await self.active_alerts():
+            instance = labels.get(self.label)
+            if instance is not None:
+                out.setdefault(instance, []).append(alert)
         return out
 
     # --- Datasource ----------------------------------------------------------------------
