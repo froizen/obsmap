@@ -124,14 +124,16 @@ jobs:
       - name: Auditoria íntegra depois de tudo
         working-directory: deploy/demo
         run: docker compose exec -T painel obsmap verify-audit
-      - name: Vídeo e trace do e2e
-        if: always()
+      - name: Vídeo e trace do e2e (só quando falha, para investigar)
+        # o vídeo para mostrar vem do workflow "Vídeo da demo"; aqui só ocuparia a cota
+        if: failure()
+        continue-on-error: true  # cota de artefatos cheia não derruba o CI
         uses: actions/upload-artifact@v4
         with:
           name: e2e-navegador
           path: e2e-artifacts/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
       - name: Logs em caso de falha
         if: failure()
         working-directory: deploy/demo

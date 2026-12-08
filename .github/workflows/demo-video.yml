@@ -76,16 +76,17 @@ jobs:
         working-directory: deploy/demo
         run: docker compose exec -T painel obsmap verify-audit
       - name: Publica o vídeo
+        # só .mp4 e .gif (o .webm é o mesmo vídeo, maior). Baixe e guarde: o artefato expira,
+        # e em repositório privado ocupa a cota de armazenamento do Actions.
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: obsmap-demo-video
           path: |
-            e2e/demo-video/*.webm
             e2e/demo-video/*.mp4
             e2e/demo-video/*.gif
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 7
       - name: Logs em caso de falha
         if: failure()
         working-directory: deploy/demo

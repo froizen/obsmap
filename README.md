@@ -222,8 +222,8 @@ leitura.
 verdade faz o fluxo inteiro clicando na tela: login com cadastro do MFA, derruba o coletor do
 web-02, espera o nó ficar vermelho, roda o runbook sugerido e confere o selo "voltou a verde" e
 os eventos na auditoria. Também confere que o admin não aprova o próprio pedido de risco alto
-(nem pela API) e que a interface navega sem nenhuma violação de CSP. O vídeo da sessão fica
-nos artefatos do CI (`e2e-navegador`). Para rodar contra a demo local:
+(nem pela API) e que a interface navega sem nenhuma violação de CSP. Se falhar, o vídeo e o trace
+da sessão ficam nos artefatos do CI (`e2e-navegador`). Para rodar contra a demo local:
 
 ```bash
 pip install -r requirements-e2e.txt && python -m playwright install chromium

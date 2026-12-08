@@ -8,7 +8,7 @@ claro por que dá para confiar no painel (permissão, aprovação, auditoria). T
 
 Sem gravar nada à mão: no GitHub, **Actions → Vídeo da demo → Run workflow** (escolha o tema).
 O workflow sobe a demo Docker, roda [`e2e/gravar_demo.py`](../e2e/gravar_demo.py) e publica o
-artefato **obsmap-demo-video** (`.webm` e `.mp4`, 1440×900, uns 2,5 minutos, guardado por 30 dias).
+artefato **obsmap-demo-video** (`.mp4` em 1440×900, uns 2,5 minutos, e um `.gif` curto para o README; guardado por 7 dias).
 
 - O fluxo é real: o coletor do web-02 é parado no container, o runbook roda por SSH e o verde
   vem do Prometheus. A espera do alerta aparece em tempo real, com legenda.
