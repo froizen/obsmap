@@ -4,13 +4,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 [SemVer](https://semver.org/lang/pt-BR/): antes da 1.0, mudanças incompatíveis podem acontecer
 entre versões menores, e ficam marcadas aqui.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-08
 
-### Projeto
-- Licença **Apache-2.0**, `SECURITY.md` (relato privado de vulnerabilidade) e `CONTRIBUTING.md`.
-- Arquivo `NOTICE` (autoria, mantido em redistribuições) e GIF da demo no topo do README.
-- README reorganizado: por onde começar, o que o obsmap é e não é, roadmap (Kubernetes).
-- `obsmap --version`.
+Pronto para mostrar com os dados da sua empresa sem pedir nada a ninguém: o piloto roda no
+notebook, lê o Prometheus que já existe e monta o inventário a partir dele, inclusive sem
+node_exporter. E o repositório fica público, com licença Apache-2.0.
 
 ### Piloto
 - **Piloto no notebook** (`deploy/piloto`): só leitura, lendo o Prometheus que a empresa já
@@ -24,6 +22,12 @@ entre versões menores, e ficam marcadas aqui.
   blackbox_exporter. `check-datasource` mostra quais consultas são próprias.
 - As consultas padrão passam a agregar pelo `OBSMAP_PROMETHEUS_INSTANCE_LABEL` configurado
   (antes, com um label diferente de `instance`, CPU, memória e disco ficavam sem dado).
+
+### Projeto
+- Licença **Apache-2.0**, `SECURITY.md` (relato privado de vulnerabilidade) e `CONTRIBUTING.md`.
+- Arquivo `NOTICE` (autoria, mantido em redistribuições) e GIF da demo no topo do README.
+- README reorganizado: por onde começar, o que o obsmap é e não é, roadmap (Kubernetes).
+- `obsmap --version`.
 
 ## [0.4.0] - 2026-12-03
 
@@ -196,6 +200,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.5.0]: https://github.com/froizen/obsmap/releases/tag/v0.5.0
 [0.4.0]: https://github.com/froizen/obsmap/releases/tag/v0.4.0
 [0.3.0]: https://github.com/froizen/obsmap/releases/tag/v0.3.0
 [0.2.0]: https://github.com/froizen/obsmap/releases/tag/v0.2.0
