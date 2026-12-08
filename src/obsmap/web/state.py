@@ -9,6 +9,7 @@ from obsmap.audit import AuditLog
 from obsmap.config import Settings
 from obsmap.credentials import Credentials
 from obsmap.db import Database
+from obsmap.discovery import DiscoveryService
 from obsmap.executor.manager import ExecutionManager
 from obsmap.executor.ssh import HostKeyStore
 from obsmap.health import HealthService
@@ -41,4 +42,5 @@ class AppState:
     invites: InviteStore
     marks: MarkStore
     notifier: Notifier | None = None
+    discovery: DiscoveryService | None = None  # desligada ou sem Prometheus: None
     hub: Hub = field(default_factory=Hub)

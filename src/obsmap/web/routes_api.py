@@ -101,6 +101,17 @@ def k8s_workload(
     return {**workload_summary(w, status, reasons), "cluster": w.cluster, "pods": pod_details(w)}
 
 
+# --- descobertos, não gerenciados (admin) -------------------------------------------------
+
+
+@router.get("/discovered")
+async def discovered(state: StateDep, auth: Admin) -> dict[str, Any]:
+    """Alvos do Prometheus fora do inventário. Só mostra: nada aqui vira alvo de ação."""
+    if state.discovery is None:
+        return {"enabled": False, "items": [], "total": 0, "truncated": False}
+    return (await state.discovery.list()).to_dict()
+
+
 # --- estou vendo e manutenção ----------------------------------------------------------
 
 

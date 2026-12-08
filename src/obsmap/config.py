@@ -210,6 +210,8 @@ class Settings:
     # Modo só leitura (piloto): runbooks, credenciais e executores nem são carregados, e o
     # servidor recusa qualquer execução. Mapa, parede, "estou vendo" e manutenção funcionam.
     read_only: bool = False
+    # Descobertos, não gerenciados: alvos do Prometheus fora do inventário (só admin vê).
+    discovery: bool = True
 
     @property
     def db_path(self) -> Path:
@@ -339,6 +341,7 @@ def load_settings() -> Settings:
         ),
         health_interval_s=_int("OBSMAP_HEALTH_INTERVAL", 10),
         read_only=_bool("OBSMAP_READ_ONLY", False),
+        discovery=_bool("OBSMAP_DISCOVERY", True),
         observability=ObservabilitySettings(
             metrics_port=_int("OBSMAP_METRICS_PORT", 0),
             metrics_addr=os.environ.get("OBSMAP_METRICS_ADDR", "127.0.0.1"),

@@ -21,7 +21,9 @@ from obsmap.config import Settings, load_settings
 from obsmap.credentials import Credentials, load_credentials
 from obsmap.datasources import build_datasource, build_kube
 from obsmap.datasources.base import Datasource
+from obsmap.datasources.prometheus import PrometheusDatasource
 from obsmap.db import Database
+from obsmap.discovery import DiscoveryService
 from obsmap.executor.base import Runner
 from obsmap.executor.manager import ExecutionManager
 from obsmap.executor.ssh import HostKeyStore, SSHRunner
@@ -78,6 +80,7 @@ def build_state(
     telemetry: Telemetry | None = None,
     notify_transport: httpx.AsyncBaseTransport | None = None,
     kube: KubeSource | None = None,
+    discovery: DiscoveryService | None = None,
 ) -> AppState:
     """Monta os objetos da aplicação. `datasource` e `runners` podem ser injetados (testes)."""
     ensure_private_dir(settings.data_dir)
@@ -118,6 +121,8 @@ def build_state(
     )
     manager.verifier = health.wait_for  # verificação pós-runbook reconsulta a fonte de dados
     manager.workloads = health.find_workload  # alvo de runbook de Kubernetes: retrato atual
+    if discovery is None and settings.discovery and settings.prometheus.url:
+        discovery = DiscoveryService(PrometheusDatasource(settings.prometheus), inventory)
     notifier = build_notifier(settings, db, catalog, telemetry, transport=notify_transport)
     if notifier is not None:
         audit.listeners.append(notifier.on_audit)
@@ -156,6 +161,7 @@ def build_state(
         marks=marks,
         notifier=notifier,
         hub=hub,
+        discovery=discovery,
     )
 
 
@@ -211,6 +217,8 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         )
         yield
         await state.health.stop()
+        if state.discovery is not None:
+            await state.discovery.aclose()
         await state.manager.shutdown()
         if state.notifier is not None:  # depois do manager: entrega os últimos avisos
             await state.notifier.stop()
