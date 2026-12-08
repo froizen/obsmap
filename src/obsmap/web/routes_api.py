@@ -9,7 +9,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from obsmap.executor.manager import ExecError
+from obsmap.health import workload_summary
 from obsmap.inventory import Node
+from obsmap.kubernetes import pod_details
 from obsmap.marks import MAX_MAINTENANCE_H, MAX_NOTE, MIN_MAINTENANCE_MIN, MarkError
 from obsmap.security.passwords import WeakPasswordError
 from obsmap.security.sessions import COOKIE_NAME
@@ -69,6 +71,33 @@ def actions(state: StateDep, auth: Reader) -> list[dict[str, Any]]:
 def health(state: StateDep, auth: Viewer) -> dict[str, Any]:
     """Saúde dos nós visíveis ao usuário, lida do cache (não consulta o Prometheus)."""
     return health_view(state, auth.user)
+
+
+_K8S_PART = r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$"
+K8sPart = Annotated[str, StringConstraints(pattern=_K8S_PART)]
+
+
+@router.get("/k8s/{cluster}/{namespace}/{kind}/{name}")
+def k8s_workload(
+    cluster: K8sPart,
+    namespace: K8sPart,
+    kind: K8sPart,
+    name: K8sPart,
+    state: StateDep,
+    auth: Reader,
+) -> dict[str, Any]:
+    """Pods e containers de um workload, do cache. Só leitura: nada é executado no cluster.
+
+    O navegador manda só nomes; 404 tanto para o que não existe quanto para o que o
+    usuário não pode ver (não revela se existe).
+    """
+    try:
+        w, status, reasons = state.health.workload(f"{cluster}/{namespace}/{kind}/{name}")
+    except KeyError:
+        raise HTTPException(404, "workload não encontrado") from None
+    if not auth.user.can_view_group(w.group):
+        raise HTTPException(404, "workload não encontrado")
+    return {**workload_summary(w, status, reasons), "cluster": w.cluster, "pods": pod_details(w)}
 
 
 # --- estou vendo e manutenção ----------------------------------------------------------

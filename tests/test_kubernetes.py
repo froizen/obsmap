@@ -224,6 +224,7 @@ async def test_classificacao() -> None:
     assert st == "warning"
     assert "2/3 réplicas disponíveis" in reasons
     assert "container app em CrashLoopBackOff (pod checkout-7d9-b)" in reasons
+    assert reasons[-1] == "alerta KubePodCrashLooping"  # causa concreta primeiro
 
     st, reasons = status["loja/statefulset/redis"]  # erro só no sidecar
     assert st == "warning"

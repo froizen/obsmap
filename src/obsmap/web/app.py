@@ -19,7 +19,7 @@ from obsmap.actions import Catalog, load_catalog
 from obsmap.audit import AuditLog
 from obsmap.config import Settings, load_settings
 from obsmap.credentials import Credentials, load_credentials
-from obsmap.datasources import build_datasource
+from obsmap.datasources import build_datasource, build_kube
 from obsmap.datasources.base import Datasource
 from obsmap.db import Database
 from obsmap.executor.base import Runner
@@ -29,6 +29,7 @@ from obsmap.executor.winrm import WinRMRunner
 from obsmap.fsutil import ensure_private_dir
 from obsmap.health import HealthService
 from obsmap.inventory import load_inventory
+from obsmap.kubernetes import KubeSource
 from obsmap.marks import MarkStore
 from obsmap.notify import AuditTranslator, Notifier, build_channels
 from obsmap.security.invites import InviteStore
@@ -76,6 +77,7 @@ def build_state(
     datasource: Datasource | None = None,
     telemetry: Telemetry | None = None,
     notify_transport: httpx.AsyncBaseTransport | None = None,
+    kube: KubeSource | None = None,
 ) -> AppState:
     """Monta os objetos da aplicação. `datasource` e `runners` podem ser injetados (testes)."""
     ensure_private_dir(settings.data_dir)
@@ -112,6 +114,7 @@ def build_state(
         settings.thresholds,
         settings.health_interval_s,
         telemetry,
+        kube if kube is not None else build_kube(settings, inventory),
     )
     manager.verifier = health.wait_for  # verificação pós-runbook reconsulta a fonte de dados
     notifier = build_notifier(settings, db, catalog, telemetry, transport=notify_transport)

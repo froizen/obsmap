@@ -127,9 +127,9 @@ def classify(w: Workload) -> tuple[Status, list[str]]:
     critical = [a for a in firing if a.severity.lower() in CRITICAL_SEVERITIES]
     if critical:
         return "critical", [f"alerta {a.name}" for a in critical]
-    reasons = [f"alerta {a.name}" for a in firing]
-    if w.available < w.desired:
-        reasons.append(f"{w.available}/{w.desired} réplicas disponíveis")
+    # a causa concreta (pod, container) vem primeiro: é ela que aparece no cartão, que já
+    # mostra as réplicas numa linha própria; depois réplicas e alertas
+    reasons: list[str] = []
     for pod in w.pods:
         if pod.phase in ("Pending", "Failed", "Unknown"):
             reasons.append(f"pod {pod.name} em {pod.phase}")
@@ -146,6 +146,9 @@ def classify(w: Workload) -> tuple[Status, list[str]]:
                     f"container {c.name} reiniciou {c.restarts_recent}x em "
                     f"{RESTART_WINDOW} (pod {pod.name}{why})"
                 )
+    if w.available < w.desired:
+        reasons.append(f"{w.available}/{w.desired} réplicas disponíveis")
+    reasons += [f"alerta {a.name}" for a in firing]
     if reasons:
         return "warning", reasons
     return "ok", []
@@ -210,9 +213,14 @@ Rows = list[tuple[dict[str, str], float]]
 class KubeSource:
     """Lê os clusters do inventário a partir do Prometheus (kube-state-metrics)."""
 
+    name = "kubernetes"
+
     def __init__(self, prometheus: PrometheusDatasource, clusters: list[Cluster]) -> None:
         self.prometheus = prometheus
         self.clusters = clusters
+
+    async def aclose(self) -> None:
+        await self.prometheus.aclose()
 
     async def fetch(self) -> tuple[dict[str, ClusterSnapshot], list[tuple[dict[str, str], Alert]]]:
         """Um retrato por cluster e os alertas ativos (para casar com os workloads)."""
@@ -386,6 +394,10 @@ def build_workloads(
             )
         )
     return workloads, truncated
+
+
+def pod_details(w: Workload) -> list[dict[str, Any]]:
+    return [p.to_dict() for p in w.pods]
 
 
 def _worst_first(pods: list[Pod]) -> list[Pod]:

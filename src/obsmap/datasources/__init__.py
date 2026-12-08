@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from obsmap.config import Settings
 from obsmap.datasources.base import Datasource
+from obsmap.inventory import Inventory
+
+if TYPE_CHECKING:
+    from obsmap.kubernetes import KubeSource
 
 
 def build_sources(settings: Settings) -> list[Datasource]:
@@ -30,3 +36,13 @@ def build_datasource(settings: Settings) -> Datasource | None:
     from obsmap.datasources.composite import CompositeDatasource
 
     return CompositeDatasource(sources)
+
+
+def build_kube(settings: Settings, inventory: Inventory) -> KubeSource | None:
+    """Clusters do inventário, lidos do mesmo Prometheus (kube-state-metrics)."""
+    if not inventory.clusters or not settings.prometheus.url:
+        return None
+    from obsmap.datasources.prometheus import PrometheusDatasource
+    from obsmap.kubernetes import KubeSource
+
+    return KubeSource(PrometheusDatasource(settings.prometheus), list(inventory.clusters))

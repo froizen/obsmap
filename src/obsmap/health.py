@@ -23,6 +23,8 @@ from obsmap.datasources.base import (
     NodeMetrics,
 )
 from obsmap.inventory import Inventory
+from obsmap.kubernetes import ClusterSnapshot, KubeSource, Workload
+from obsmap.kubernetes import classify as classify_workload
 from obsmap.telemetry import Telemetry
 
 log = logging.getLogger("obsmap.health")
@@ -83,6 +85,24 @@ class _State:
     last_attempt: float | None = None
     error: str | None = None
     partial_errors: list[str] = field(default_factory=list)
+    clusters: dict[str, ClusterSnapshot] = field(default_factory=dict)
+    clusters_at: float | None = None  # último retrato dos clusters (kube-state-metrics)
+
+
+def workload_summary(w: Workload, status: Status, reasons: list[str]) -> dict[str, Any]:
+    return {
+        "id": w.id,
+        "namespace": w.namespace,
+        "kind": w.kind,
+        "name": w.name,
+        "group": w.group,
+        "status": status,
+        "reasons": reasons,
+        "desired": w.desired,
+        "available": w.available,
+        "pod_count": w.pod_count,
+        "alerts": [a.to_dict() for a in w.alerts],
+    }
 
 
 class HealthService:
@@ -93,8 +113,10 @@ class HealthService:
         thresholds: Thresholds,
         interval_s: int,
         telemetry: Telemetry,
+        kube: KubeSource | None = None,
     ) -> None:
         self.datasource = datasource
+        self.kube = kube
         self.inventory = inventory
         self.thresholds = thresholds
         self.interval_s = interval_s
@@ -120,6 +142,7 @@ class HealthService:
             started = time.perf_counter()
             outcome = "ok"
             self._state.last_attempt = time.time()
+            kube_task = asyncio.create_task(self._refresh_kube()) if self.kube is not None else None
             with self.telemetry.span("health.refresh", datasource=ds.name) as span:
                 try:
                     async with asyncio.timeout(max(5, self.interval_s * 2)):
@@ -146,12 +169,33 @@ class HealthService:
                         time.perf_counter() - started,
                         {"datasource": ds.name, "outcome": outcome},
                     )
+            if kube_task is not None:
+                await kube_task
             self.telemetry.set_health(self._state.last_success, self.counts())
         for listener in self.listeners:
             try:
                 listener()
             except Exception:  # um ouvinte com defeito não para a consulta de saúde
                 log.exception("erro em ouvinte da saúde")
+
+    async def _refresh_kube(self) -> None:
+        """Clusters Kubernetes, em paralelo com os nós. Erro aqui não derruba o mapa dos nós."""
+        assert self.kube is not None
+        try:
+            async with asyncio.timeout(max(5, self.interval_s * 2)):
+                clusters, _ = await self.kube.fetch()
+        except (DatasourceError, TimeoutError) as exc:
+            msg = "tempo esgotado" if isinstance(exc, TimeoutError) else str(exc)
+            log.warning("falha ao consultar clusters", extra={"error": msg})
+            return
+        for name, snap in clusters.items():
+            if snap.error or snap.partial_errors:
+                log.warning(
+                    "consulta de cluster com erro",
+                    extra={"cluster": name, "error": snap.error, "errors": snap.partial_errors},
+                )
+        self._state.clusters = clusters
+        self._state.clusters_at = time.time()
 
     async def _loop(self) -> None:
         while True:
@@ -173,6 +217,8 @@ class HealthService:
             self._task = None
         if self.datasource is not None:
             await self.datasource.aclose()
+        if self.kube is not None:
+            await self.kube.aclose()
 
     async def wait_for(
         self, names: list[str], accept: frozenset[str], timeout_s: float
@@ -243,13 +289,68 @@ class HealthService:
             return NodeHealth("unknown", [reason], h.metrics if h else NodeMetrics())
         return h
 
+    def clusters_stale(self, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        last = self._state.clusters_at
+        return last is None or now - last > self.interval_s * STALE_FACTOR
+
+    def workload(self, wid: str, now: float | None = None) -> tuple[Workload, Status, list[str]]:
+        """Workload pelo id (cluster/namespace/tipo/nome), com status. KeyError se não existe."""
+        cluster = wid.split("/", 1)[0]
+        snap = self._state.clusters.get(cluster)
+        w = next((w for w in (snap.workloads if snap else []) if w.id == wid), None)
+        if w is None:
+            raise KeyError(wid)
+        if self.clusters_stale(now):
+            return w, "unknown", ["dados do cluster desatualizados ou indisponíveis"]
+        status, reasons = classify_workload(w)
+        return w, status, reasons
+
+    def clusters_view(
+        self, can_view_group: Callable[[str], bool], now: float | None = None
+    ) -> list[dict[str, Any]]:
+        """Clusters do inventário com os workloads que o usuário pode ver (pelo grupo)."""
+        stale = self.clusters_stale(now)
+        out = []
+        for cluster in self.inventory.clusters:
+            if not any(can_view_group(g) for g in cluster.namespaces.values()):
+                continue
+            snap = self._state.clusters.get(cluster.name)
+            workloads = []
+            for w in snap.workloads if snap else []:
+                if not can_view_group(w.group):
+                    continue
+                status: Status = "unknown"
+                reasons = ["dados do cluster desatualizados"]
+                if not stale:
+                    status, reasons = classify_workload(w)
+                workloads.append(workload_summary(w, status, reasons))
+            out.append(
+                {
+                    "name": cluster.name,
+                    "description": cluster.description,
+                    "stale": stale,
+                    # mensagem genérica; o detalhe fica no log do servidor
+                    "error": "sem dados do kube-state-metrics" if snap and snap.error else None,
+                    "partial": bool(snap and snap.partial_errors),
+                    "truncated": bool(snap and snap.truncated),
+                    "workloads": workloads,
+                }
+            )
+        return out
+
     def counts(self) -> dict[str, int]:
         out = dict.fromkeys(("ok", "warning", "critical", "down", "unknown"), 0)
         for n in self.inventory.nodes:
             out[self.node(n.name).status] += 1
         return out
 
-    def view(self, visible: set[str], now: float | None = None) -> dict[str, Any]:
+    def view(
+        self,
+        visible: set[str],
+        now: float | None = None,
+        can_view_group: Callable[[str], bool] | None = None,
+    ) -> dict[str, Any]:
         now = time.time() if now is None else now
         st = self._state
         return {
@@ -266,4 +367,5 @@ class HealthService:
                 for n in self.inventory.nodes
                 if n.name in visible
             },
+            "clusters": [] if can_view_group is None else self.clusters_view(can_view_group, now),
         }

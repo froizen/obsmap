@@ -10,6 +10,7 @@ const state = {
   me: null,
   csrf: "",
   inventory: { groups: {}, nodes: [] },
+  workloads: new Map(), // id (cluster/namespace/tipo/nome) -> workload do Kubernetes (só leitura)
   actions: [],
   selected: null,
   auditCursor: null,
@@ -435,6 +436,7 @@ window.addEventListener("hashchange", () => {
 // Em manutenção, o nó mostra "manutenção" no lugar do estado da fonte (que fica em `real`):
 // sai da contagem de problemas, do filtro "Só problemas" e do destaque da parede.
 function nodeHealth(name) {
+  if (isWorkload(name)) return workloadOf(name) || { status: "unknown", reasons: [], alerts: [] };
   const h = state.health?.nodes?.[name];
   if (!h) return { status: "unknown", reasons: [], alerts: [] };
   if (!h.maintenance) return h;
@@ -458,6 +460,7 @@ async function loadHealth() {
     if (e.status === 401) return handleExpired();
     state.health = null;
   }
+  indexWorkloads();
   detectChanges();
   renderHealthHeader();
 }
@@ -477,23 +480,23 @@ function changeMessage(name, before, after) {
 
 // Compara com a última leitura: destaca o cartão e avisa quando um nó muda de estado.
 function detectChanges() {
-  const nodes = state.health?.nodes || {};
+  const keys = [...Object.keys(state.health?.nodes || {}), ...state.workloads.keys()];
   const prev = state.lastStatus;
   state.changed = new Set();
   if (prev) {
-    for (const name of Object.keys(nodes)) {
+    for (const name of keys) {
       const h = nodeHealth(name);
       const before = prev[name];
       if (!before || before === h.status) continue;
       state.changed.add(name);
       state.since[name] = Date.now();
-      const [msg, kind] = changeMessage(name, before, h.status);
+      const [msg, kind] = changeMessage(itemLabel(name), before, h.status);
       state.events.unshift({ text: msg, kind, status: h.status, at: Date.now() });
       state.events.length = Math.min(state.events.length, 20);
       if (!state.wall) toast(msg, kind, 7000); // na parede, a linha do tempo faz esse papel
     }
   }
-  state.lastStatus = Object.fromEntries(Object.keys(nodes).map((n) => [n, nodeHealth(n).status]));
+  state.lastStatus = Object.fromEntries(keys.map((n) => [n, nodeHealth(n).status]));
 }
 
 function renderHealthHeader() {
@@ -535,12 +538,14 @@ function renderHealthHeader() {
 // Contadores do topo: criados uma vez e atualizados no lugar (o pulso de "fora do ar"
 // segue contínuo; o número que muda dá um pulinho).
 function renderStats() {
-  const counts = { total: state.inventory.nodes.length, ok: 0, warning: 0, critical: 0, down: 0, unknown: 0, maintenance: 0 };
-  for (const n of state.inventory.nodes) counts[nodeHealth(n.name).status] += 1;
-  const keys = ["total", "ok", "warning", "critical", "down", "unknown", "maintenance"];
+  const keys = [...state.inventory.nodes.map((n) => n.name), ...state.workloads.keys()];
+  const counts = { total: keys.length, ok: 0, warning: 0, critical: 0, down: 0, unknown: 0, maintenance: 0 };
+  for (const k of keys) counts[nodeHealth(k).status] += 1;
+  const totalLabel = state.workloads.size ? "itens no mapa" : "nós no mapa";
+  const tiles = ["total", "ok", "warning", "critical", "down", "unknown", "maintenance"];
   if (!mapView.stats) {
     mapView.stats = new Map();
-    for (const key of keys) {
+    for (const key of tiles) {
       const value = el("span", { class: "stat-value" });
       const tile = el(
         "button",
@@ -553,17 +558,18 @@ function renderStats() {
           },
         },
         value,
-        el("span", { class: "stat-label" }, key === "total" ? null : el("span", { class: `dot dot-${key}` }), key === "total" ? "nós no mapa" : HEALTH_LABEL[key]),
+        el("span", { class: "stat-label" }, key === "total" ? null : el("span", { class: `dot dot-${key}` }), el("span", {}, key === "total" ? totalLabel : HEALTH_LABEL[key])),
       );
       tile.addEventListener("animationend", (ev) => {
         if (ev.animationName === "bump") value.classList.remove("bump");
       });
       mapView.stats.set(key, { tile, value });
     }
-    $("#stats").replaceChildren(...keys.map((k) => mapView.stats.get(k).tile));
+    $("#stats").replaceChildren(...tiles.map((k) => mapView.stats.get(k).tile));
   }
+  mapView.stats.get("total").tile.querySelector(".stat-label").lastChild.textContent = totalLabel;
   const prev = mapView.counts;
-  for (const key of keys) {
+  for (const key of tiles) {
     const { tile, value } = mapView.stats.get(key);
     const active = state.filter.status === key || (key === "total" && !state.filter.status);
     const alarm = (key === "down" || key === "critical") && counts[key] > 0;
@@ -677,6 +683,10 @@ function miniBar(label, value) {
 
 function selectNode(name) {
   state.selected = state.selected === name ? null : name;
+  if (isWorkload(state.selected)) {
+    wlDetail.data = null;
+    loadWorkloadDetail(state.selected);
+  }
   renderMap();
   renderPanel();
   if (state.selected && matchMedia("(max-width: 1050px)").matches) {
@@ -987,8 +997,9 @@ function renderMap({ animate = false } = {}) {
     // a zona ainda fora da página não tem posição de origem: entra sem deslizar
     placeChildren(z.nodes, cards, animate && z.section.isConnected);
   }
+  sections.push(...clusterSections(filtering));
   if (sections.length === 0) {
-    const msg = !state.inventory.nodes.length
+    const msg = !state.inventory.nodes.length && !(state.health?.clusters || []).length
       ? "O inventário está vazio."
       : state.view.problems && !state.filter.status && !state.filter.text
         ? "Tudo em ordem: nenhum nó com problema agora."
@@ -1007,6 +1018,286 @@ function flashChanged(animate) {
     if (target) flashCard(target);
   }
   state.changed = new Set();
+}
+
+// ---------- Kubernetes (só leitura) ----------
+// Workloads vêm do kube-state-metrics, pelo servidor. O id é cluster/namespace/tipo/nome:
+// nome de nó nunca tem "/", então a mesma seleção (state.selected) serve para os dois.
+
+const WORKLOAD_KIND = { deployment: "Deployment", statefulset: "StatefulSet", daemonset: "DaemonSet" };
+
+function isWorkload(key) {
+  return typeof key === "string" && key.includes("/");
+}
+
+function workloadOf(id) {
+  return state.workloads.get(id) || null;
+}
+
+function itemLabel(key) {
+  const w = workloadOf(key);
+  return w ? `${w.namespace}/${w.name}` : key;
+}
+
+function indexWorkloads() {
+  state.workloads = new Map();
+  for (const c of state.health?.clusters || []) {
+    for (const w of c.workloads) state.workloads.set(w.id, { ...w, cluster: c.name });
+  }
+}
+
+function matchesWorkload(w) {
+  const { status, text } = state.filter;
+  if (state.view.problems && !PROBLEM.has(w.status)) return false;
+  if (status && w.status !== status) return false;
+  if (!text) return true;
+  const hay = [w.name, w.namespace, w.kind, w.cluster, w.group, "kubernetes", "k8s"].join(" ").toLowerCase();
+  return hay.includes(text);
+}
+
+function fillWorkloadCard(card, w) {
+  const selected = state.selected === w.id;
+  const firing = (w.alerts || []).filter((a) => a.state === "firing").length;
+  const changed = card.classList.contains("changed");
+  card.className = `node node-${w.status} wl${selected ? " selected" : ""}${changed ? " changed" : ""}`;
+  card.setAttribute("aria-pressed", selected ? "true" : "false");
+  card.setAttribute("aria-label", `${w.namespace}/${w.name}: ${HEALTH_LABEL[w.status]}`);
+  card.title = w.reasons?.length ? w.reasons.join(" | ") : HEALTH_LABEL[w.status];
+  const replicas = `${w.available ?? "?"}/${w.desired ?? "?"} réplicas · ${w.pod_count} pod${w.pod_count === 1 ? "" : "s"}`;
+  const children = [
+    el(
+      "span",
+      { class: "node-top" },
+      el("span", { class: `node-icon st-${w.status}`, title: WORKLOAD_KIND[w.kind] }, icon("kube")),
+      el("span", { class: "pills" }, el("span", { class: "state-pill" }, el("span", { class: "dot" }), HEALTH_LABEL[w.status])),
+    ),
+    el("span", { class: "node-name" }, w.name),
+    el("span", { class: "node-desc" }, `${w.namespace} · ${WORKLOAD_KIND[w.kind] || w.kind}`),
+    el("span", { class: "wl-replicas" }, replicas),
+    w.status !== "ok" && w.reasons?.length ? el("span", { class: "wl-reason" }, w.reasons[0]) : null,
+    el(
+      "span",
+      { class: "node-foot" },
+      el("span", { class: "chip" }, el("span", { class: "chip-dot" }), "Kubernetes"),
+      el("span", { class: "foot-right" }, firing ? el("span", { class: "alert-count" }, icon("alert"), `${firing} alerta${firing > 1 ? "s" : ""}`) : null),
+    ),
+  ];
+  card.replaceChildren(...children.filter(Boolean));
+}
+
+function workloadCard(w) {
+  let card = mapView.cards.get(w.id);
+  if (!card) {
+    card = el("button", { type: "button", onclick: () => selectNode(w.id) });
+    card.addEventListener("animationend", (ev) => {
+      if (ev.animationName === "flashc") card.classList.remove("changed");
+    });
+    mapView.cards.set(w.id, card);
+  }
+  const sig = JSON.stringify([w.status, w.reasons, w.desired, w.available, w.pod_count, (w.alerts || []).map((a) => [a.name, a.state]), state.selected === w.id]);
+  if (card._sig !== sig) {
+    card._sig = sig;
+    fillWorkloadCard(card, w);
+  }
+  return card;
+}
+
+function clusterZone(c) {
+  const key = `k8s:${c.name}`;
+  let z = mapView.zones.get(key);
+  if (!z) {
+    const dots = el("span", { class: "zone-dots", "aria-hidden": "true" });
+    const nodes = el("div", { class: "nodes" });
+    const summary = el("p", { class: "zone-summary muted" });
+    const note = el("p", { class: "zone-note" });
+    const toggle = el(
+      "button",
+      { type: "button", class: "zone-toggle", "aria-controls": `zone-${key}` },
+      icon("chevron"),
+      icon("kube"),
+      el("span", {}, c.name),
+    );
+    toggle.addEventListener("click", () => {
+      state.view.collapsed[key] = toggle.getAttribute("aria-expanded") === "true";
+      saveViewPrefs();
+      renderMap();
+    });
+    nodes.id = `zone-${key}`;
+    const section = el(
+      "section",
+      { class: "zone zone-k8s" },
+      el("div", { class: "zone-head" }, el("h3", {}, toggle), el("span", { class: "muted" }, c.description || "Kubernetes · só leitura"), dots),
+      note,
+      summary,
+      nodes,
+    );
+    z = { section, dots, nodes, summary, note, toggle };
+    mapView.zones.set(key, z);
+  }
+  return z;
+}
+
+// Uma seção por cluster, depois dos grupos de nós. Mesmas regras: recolhido mostra só
+// o que pede atenção; filtro e "Só problemas" valem para os workloads também.
+function clusterSections(filtering) {
+  const out = [];
+  for (const c of state.health?.clusters || []) {
+    const key = `k8s:${c.name}`;
+    const all = c.workloads.map((w) => workloadOf(w.id)).filter(Boolean);
+    const matching = all
+      .filter(matchesWorkload)
+      .sort((a, b) => SEVERITY[a.status] - SEVERITY[b.status] || a.namespace.localeCompare(b.namespace) || a.name.localeCompare(b.name));
+    const notes = [];
+    if (c.error) notes.push("Sem dados do kube-state-metrics: confira se o Prometheus coleta este cluster (e o seletor no inventário).");
+    else if (c.stale) notes.push("Dados do cluster desatualizados.");
+    if (c.truncated) notes.push(`Cluster grande: mostrando os primeiros ${all.length} workloads.`);
+    if (!c.error && !all.length) notes.push("Nenhum Deployment, StatefulSet ou DaemonSet nos namespaces liberados.");
+    if (matching.length === 0 && filtering && !c.error) continue;
+    const manual = state.view.collapsed[key];
+    const collapsed = typeof manual === "boolean" ? manual : all.length > AUTO_COLLAPSE_NODES;
+    const shown = collapsed ? matching.filter((w) => PROBLEM.has(w.status)) : matching;
+    const z = clusterZone(c);
+    z.dots.replaceChildren(...all.map((w) => el("span", { class: `dot dot-${w.status}`, title: `${w.namespace}/${w.name}` })));
+    z.toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    z.toggle.title = collapsed ? "Mostrar todos os workloads do cluster" : "Recolher o cluster";
+    z.section.classList.toggle("collapsed", collapsed);
+    z.note.hidden = notes.length === 0;
+    z.note.textContent = notes.join(" ");
+    z.note.classList.toggle("bad", Boolean(c.error));
+    z.summary.hidden = !collapsed;
+    z.summary.textContent = collapsed ? workloadSummary(all, shown.length > 0) : "";
+    placeChildren(z.nodes, shown.map(workloadCard), z.section.isConnected);
+    out.push(z.section);
+  }
+  return out;
+}
+
+function workloadSummary(all, showing) {
+  const counts = {};
+  for (const w of all) counts[w.status] = (counts[w.status] || 0) + 1;
+  const text = ["down", "critical", "warning", "unknown", "ok"]
+    .filter((s) => counts[s])
+    .map((s) => `${counts[s]} ${HEALTH_LABEL[s]}`)
+    .join(" · ");
+  return showing ? `${text} (recolhido: mostrando só os que pedem atenção)` : text;
+}
+
+// Detalhe (pods e containers) vem sob demanda: o stream de saúde leva só o resumo.
+const wlDetail = { id: null, data: null, seq: 0 };
+
+async function loadWorkloadDetail(id) {
+  const seq = ++wlDetail.seq;
+  let data;
+  try {
+    data = await api(`/api/k8s/${id.split("/").map(encodeURIComponent).join("/")}`);
+  } catch (e) {
+    if (e.status === 401) return handleExpired();
+    data = { error: e.status === 404 ? "Este workload não aparece mais na última leitura do cluster." : e.message };
+  }
+  if (seq !== wlDetail.seq) return; // uma resposta mais nova já chegou
+  wlDetail.id = id;
+  wlDetail.data = data;
+  if (state.selected === id) renderWorkloadPanel();
+}
+
+const fmtCores = (v) => (v === null || v === undefined ? "-" : v < 1 ? `${Math.round(v * 1000)}m` : v.toFixed(2));
+function fmtBytes(v) {
+  if (v === null || v === undefined) return "-";
+  const mi = v / 1048576;
+  return mi >= 1024 ? `${(mi / 1024).toFixed(1)} Gi` : `${Math.round(mi)} Mi`;
+}
+
+const BAD_WAITING = new Set(["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError", "RunContainerError"]);
+function containerBad(c) {
+  return BAD_WAITING.has(c.waiting_reason) || c.restarts_recent > 0 || c.ready === false;
+}
+
+function containerState(c) {
+  const now = c.waiting_reason || (c.ready === true ? "pronto" : c.ready === false ? "não pronto" : "-");
+  const last = c.last_terminated_reason && (c.restarts_recent > 0 || c.waiting_reason);
+  return [el("span", { class: "c-state" }, now), last ? el("span", { class: "c-last" }, `último término: ${c.last_terminated_reason}`) : null];
+}
+
+function podsBlock(data) {
+  if (!data) return [el("p", { class: "muted" }, "Carregando pods...")];
+  if (data.error) return [el("p", { class: "muted" }, data.error)];
+  const parts = [el("h3", { class: "subhead" }, `Pods (${data.pod_count})`)];
+  if (data.pods.length < data.pod_count) parts.push(el("p", { class: "muted" }, `Mostrando ${data.pods.length}, os com problema primeiro.`));
+  for (const p of data.pods) {
+    const bad = ["Pending", "Failed", "Unknown"].includes(p.phase) || p.containers.some(containerBad);
+    parts.push(
+      el(
+        "div",
+        { class: `pod${bad ? " pod-bad" : ""}` },
+        el("div", { class: "pod-head" }, el("strong", {}, p.name), el("span", { class: "alert-meta" }, [p.phase, p.node ? `nó ${p.node}` : null].filter(Boolean).join(" · "))),
+        p.containers.length
+          ? el(
+              "table",
+              { class: "containers" },
+              el("thead", {}, el("tr", {}, ["Container", "Estado", "Restarts", "CPU", "Memória"].map((h) => el("th", { scope: "col" }, h)))),
+              el(
+                "tbody",
+                {},
+                p.containers.map((c) =>
+                  el(
+                    "tr",
+                    { class: containerBad(c) ? "bad" : "" },
+                    el("td", {}, c.name),
+                    el("td", {}, containerState(c)),
+                    el("td", {}, el("span", { class: "c-state" }, String(c.restarts)), c.restarts_recent > 0 ? el("span", { class: "c-last" }, `+${c.restarts_recent} em 15 min`) : null),
+                    el("td", {}, fmtCores(c.cpu_cores)),
+                    el("td", {}, fmtBytes(c.memory_bytes)),
+                  ),
+                ),
+              ),
+            )
+          : el("p", { class: "muted" }, "Sem dados de containers."),
+      ),
+    );
+  }
+  return parts;
+}
+
+function renderWorkloadPanel() {
+  const id = state.selected;
+  const w = workloadOf(id);
+  $("#panel-empty").hidden = true;
+  $("#panel-content").hidden = false;
+  $("#form-run").hidden = true;
+  $("#panel-marks").hidden = true;
+  $("#panel-links").hidden = true;
+  $("#panel-suggest").replaceChildren();
+  $("#panel-runs").replaceChildren();
+  const noactions = $("#panel-noactions");
+  noactions.hidden = false;
+  noactions.textContent = "Kubernetes em modo só leitura: ações (reiniciar rollout, escalar) chegam numa próxima versão.";
+  $("#panel-icon").replaceChildren(el("span", { class: `node-icon st-${w?.status || "unknown"} lg` }, icon("kube")));
+  if (!w) {
+    $("#panel-title").textContent = id.split("/").pop();
+    $("#panel-tags").replaceChildren();
+    renderStatusBanner({ status: "unknown", reasons: ["não aparece mais na última leitura do cluster"] });
+    $("#panel-health").replaceChildren();
+    $("#panel-details").replaceChildren();
+    return;
+  }
+  $("#panel-title").textContent = w.name;
+  $("#panel-tags").replaceChildren(
+    el("span", { class: "chip" }, WORKLOAD_KIND[w.kind] || w.kind),
+    el("span", { class: "chip" }, `namespace ${w.namespace}`),
+    el("span", { class: "chip" }, `cluster ${w.cluster}`),
+  );
+  renderStatusBanner(w);
+  const detail = wlDetail.id === id ? wlDetail.data : null;
+  $("#panel-health").replaceChildren(...alertsBlock(w.alerts || []), ...podsBlock(detail));
+  const rows = [
+    ["Cluster", w.cluster],
+    ["Namespace", w.namespace],
+    ["Tipo", WORKLOAD_KIND[w.kind] || w.kind],
+    ["Grupo", w.group],
+    ["Réplicas", `${w.available ?? "?"} disponíveis de ${w.desired ?? "?"}`],
+    ["Pods", String(w.pod_count)],
+  ];
+  $("#panel-details").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
 }
 
 // ---------- colmeia ----------
@@ -1129,7 +1420,8 @@ function renderHive({ animate = false } = {}) {
     clusters.push(g.root);
   }
   placeChildren(hv.clusters, clusters, false);
-  placeChildren(map, [hv.root], false);
+  const filtering = Boolean(state.filter.status || state.filter.text || state.view.problems);
+  placeChildren(map, [hv.root, ...clusterSections(filtering)], false);
   if (hv.hover) showHiveDetail(hv.hover); // detalhe acompanha a atualização ao vivo
 }
 
@@ -1332,43 +1624,50 @@ function renderNodeMarks(node, h) {
   box.hidden = !info.length && !buttons;
 }
 
-function renderNodeHealth(node) {
-  const h = nodeHealth(node.name);
+function alertsBlock(alerts) {
+  if (!alerts.length) return [];
+  const parts = [el("h3", { class: "subhead" }, `Alertas (${alerts.length})`)];
+  for (const a of alerts) {
+    const firing = a.state === "firing";
+    parts.push(
+      el(
+        "div",
+        { class: `alert ${firing ? `alert-${a.severity}` : "alert-pending"}` },
+        el(
+          "div",
+          { class: "alert-head" },
+          el("strong", {}, a.name),
+          el("span", { class: "alert-meta" }, [a.source, a.severity, firing ? "disparado" : "pendente"].filter(Boolean).join(" · ")),
+        ),
+        a.summary ? el("div", {}, a.summary) : null,
+        a.description ? el("div", { class: "muted" }, a.description) : null,
+        a.active_at ? el("div", { class: "alert-meta" }, `desde ${fmtTime(a.active_at)} (${fmtAgo(a.active_at)})`) : null,
+      ),
+    );
+  }
+  return parts;
+}
+
+// o motivo fica junto do estado (antes aparecia solto, no fim do painel)
+function renderStatusBanner(h) {
   const status = $("#panel-status");
   status.className = `status-banner status-${h.status}`;
-  // o motivo fica junto do estado (antes aparecia solto, no fim do painel)
   status.replaceChildren(
     ...[
       el("span", { class: "status-line" }, el("span", { class: `dot dot-${h.status}` }), HEALTH_LABEL[h.status]),
       h.reasons?.length ? el("ul", { class: "reasons" }, h.reasons.map((r) => el("li", {}, r))) : null,
     ].filter(Boolean),
   );
+}
+
+function renderNodeHealth(node) {
+  const h = nodeHealth(node.name);
+  renderStatusBanner(h);
   renderNodeMarks(node, h);
   $("#panel-icon").replaceChildren(nodeIcon(node, true));
   const parts = [el("h3", { class: "subhead" }, "Métricas agora")];
   parts.push(meter("CPU", h.cpu_pct), meter("Memória", h.memory_pct), meter("Disco", h.disk_pct));
-  const alerts = h.alerts || [];
-  if (alerts.length) {
-    parts.push(el("h3", { class: "subhead" }, `Alertas (${alerts.length})`));
-    for (const a of alerts) {
-      const firing = a.state === "firing";
-      parts.push(
-        el(
-          "div",
-          { class: `alert ${firing ? `alert-${a.severity}` : "alert-pending"}` },
-          el(
-            "div",
-            { class: "alert-head" },
-            el("strong", {}, a.name),
-            el("span", { class: "alert-meta" }, [a.source, a.severity, firing ? "disparado" : "pendente"].filter(Boolean).join(" · ")),
-          ),
-          a.summary ? el("div", {}, a.summary) : null,
-          a.description ? el("div", { class: "muted" }, a.description) : null,
-          a.active_at ? el("div", { class: "alert-meta" }, `desde ${fmtTime(a.active_at)} (${fmtAgo(a.active_at)})`) : null,
-        ),
-      );
-    }
-  }
+  parts.push(...alertsBlock(h.alerts || []));
   $("#panel-health").replaceChildren(...parts);
   renderSuggest(node);
 }
@@ -1544,6 +1843,8 @@ function renderNodeLinks(node) {
 }
 
 function renderPanel() {
+  if (isWorkload(state.selected)) return renderWorkloadPanel();
+  $("#panel-noactions").textContent = "";
   const node = selectedNode();
   const form = $("#form-run");
   const details = $("#panel-details");
@@ -1952,6 +2253,7 @@ function afterHealth() {
   renderMap({ animate: true });
   const node = selectedNode();
   if (node) renderNodeHealth(node);
+  if (isWorkload(state.selected)) loadWorkloadDetail(state.selected); // pods do cache do servidor
 }
 
 async function refreshHealth() {
@@ -1997,6 +2299,7 @@ function startLive() {
     state.health = data;
     state.lastHealthAt = Date.now();
     state.liveState = "live";
+    indexWorkloads();
     detectChanges();
     renderHealthHeader();
     afterHealth();

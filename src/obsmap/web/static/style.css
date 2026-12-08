@@ -507,7 +507,7 @@ kbd { font-size: 11px; color: var(--muted); border: 1px solid var(--border); bor
   font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer;
 }
 .zone-toggle .icon { width: 15px; height: 15px; transition: transform 0.2s; }
-.zone-toggle[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+.zone-toggle[aria-expanded="false"] .icon:first-child { transform: rotate(-90deg); }
 .zone-toggle:hover { color: var(--accent); }
 .zone-summary { margin: -4px 0 0; font-size: 13px; }
 .zone.collapsed .zone-head { margin-bottom: 6px; }
@@ -913,3 +913,25 @@ body.wall-on main { padding: 0; max-width: none; }
 .marks-actions .btn { font-size: 13px; padding: 6px 10px; }
 .maint-form { display: grid; gap: 8px; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
 .maint-form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+
+/* Kubernetes (só leitura): workloads no mapa, pods e containers no painel */
+.zone-toggle .icon + .icon { color: var(--accent); }
+.zone-note { margin: -4px 0 10px; font-size: 13px; color: var(--muted); }
+.zone-note.bad { color: var(--bad); }
+.wl-replicas { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.wl-reason { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node-warning .wl-reason { color: var(--warn); }
+.node-critical .wl-reason, .node-down .wl-reason { color: var(--bad); }
+.map.compact .wl-reason { display: none; }
+.pod { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; background: var(--surface); }
+.pod-bad { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }
+.pod-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 6px; font-size: 13px; word-break: break-all; }
+.containers { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.containers th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; padding: 2px 6px 4px 0; }
+.containers td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); vertical-align: top; word-break: break-word; }
+.containers td:nth-child(n + 3) { font-variant-numeric: tabular-nums; }
+.containers td:nth-child(n + 4) { white-space: nowrap; }
+.containers td:nth-child(2) { word-break: normal; }
+.containers .c-state { display: block; }
+.containers .c-last { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.containers tr.bad .c-state { color: var(--warn); font-weight: 600; }

@@ -37,8 +37,9 @@ def visible_nodes(state: AppState, user: User) -> set[str]:
 
 
 def health_view(state: AppState, user: User) -> dict[str, Any]:
-    """Saúde dos nós visíveis, com "estou vendo" e manutenção de cada um."""
-    return state.marks.decorate(state.health.view(visible_nodes(state, user)))
+    """Saúde dos nós e workloads visíveis, com "estou vendo" e manutenção de cada nó."""
+    view = state.health.view(visible_nodes(state, user), can_view_group=user.can_view_group)
+    return state.marks.decorate(view)
 
 
 def current_auth(state: AppState, token: str | None) -> Auth | None:
