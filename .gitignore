@@ -25,3 +25,5 @@ deploy/piloto/config/*
 deploy/piloto/secrets/*
 !deploy/piloto/config/.gitkeep
 !deploy/piloto/secrets/.gitkeep
+# API Kubernetes falsa: CA gerada a cada início
+tools/.fake-k8s/

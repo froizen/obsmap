@@ -70,6 +70,9 @@ K8S_DEFAULT: dict[tuple[str, str], dict[str, Any]] = {
     ("kube-system", "coredns"): {"kind": "deployment", "replicas": 2, "containers": ["coredns"]},
 }
 K8S_FAULTS = ("ok", "crash", "sidecar", "down")
+# Depois de um rollout restart (ou de recriar o pod com defeito), o workload volta ao normal
+# após este atraso, como os pods novos subindo num cluster de verdade.
+K8S_HEAL_S = 4.0
 _k8s: dict[tuple[str, str], dict[str, Any]] = {}
 
 
@@ -79,19 +82,137 @@ def reset() -> None:
         _state.update({k: dict(v) for k, v in DEFAULT.items()})
         _since.clear()
         _k8s.clear()
-        _k8s.update({k: {**v, "fault": "ok"} for k, v in K8S_DEFAULT.items()})
+        _k8s.update({k: {**v, "fault": "ok", "rev": 0, "salt": {}} for k, v in K8S_DEFAULT.items()})
+
+
+def _crc(text: str) -> str:
+    return f"{zlib.crc32(text.encode()):08x}"
+
+
+def _hash(ns: str, name: str, w: dict[str, Any]) -> str:
+    rev = w.get("rev", 0)
+    return _crc(f"{ns}/{name}" if rev == 0 else f"{ns}/{name}#{rev}")
+
+
+def _rs_name(ns: str, name: str, w: dict[str, Any]) -> str:
+    """ReplicaSet atual de um Deployment (muda a cada rollout restart)."""
+    return f"{name}-{_hash(ns, name, w)[:6]}"
 
 
 def _pods(ns: str, name: str, w: dict[str, Any]) -> list[tuple[str, str]]:
-    """(pod, nó) de cada réplica, com nomes no formato que o Kubernetes usa."""
-    h = f"{zlib.crc32(f'{ns}/{name}'.encode()):08x}"
-    if w["kind"] == "statefulset":
-        names = [f"{name}-{i}" for i in range(w["replicas"])]
-    elif w["kind"] == "daemonset":
-        names = [f"{name}-{h[i : i + 5]}" for i in range(w["replicas"])]
-    else:
-        names = [f"{name}-{h[:6]}-{h[i + 2 : i + 7]}" for i in range(w["replicas"])]
+    """(pod, nó) de cada réplica, com nomes no formato que o Kubernetes usa.
+
+    `rev` muda a cada rollout restart (ReplicaSet novo) e `salt[i]` a cada vez que o pod i é
+    recriado: o nome muda como num cluster de verdade."""
+    h = _hash(ns, name, w)
+    salt: dict[int, int] = w.get("salt", {})
+
+    def suffix(i: int, default: str) -> str:
+        # até 3 réplicas, o nome de sempre; além disso (depois de escalar), um hash próprio
+        if salt.get(i):
+            return _crc(f"{h}/{i}/{salt[i]}")[:5]
+        return default if i < 3 else _crc(f"{h}/{i}")[:5]
+
+    names = []
+    for i in range(w["replicas"]):
+        if w["kind"] == "statefulset":
+            names.append(f"{name}-{i}")  # StatefulSet recria o pod com o mesmo nome
+        elif w["kind"] == "daemonset":
+            names.append(f"{name}-{suffix(i, h[i : i + 5])}")
+        else:
+            names.append(f"{_rs_name(ns, name, w)}-{suffix(i, h[i + 2 : i + 7])}")
     return [(pod, f"worker-{i % 3 + 1}") for i, pod in enumerate(names)]
+
+
+# --- operações da API Kubernetes falsa (tools/fake_kube_api.py) -----------------------
+
+
+def _heal_later(key: tuple[str, str], faults: tuple[str, ...]) -> None:
+    def heal() -> None:
+        with _lock:
+            w = _k8s.get(key)
+            if w is not None and w["fault"] in faults:
+                w["fault"] = "ok"
+
+    if K8S_HEAL_S <= 0:
+        heal()
+        return
+    t = threading.Timer(K8S_HEAL_S, heal)
+    t.daemon = True
+    t.start()
+
+
+def k8s_workload(ns: str, kind: str, name: str) -> dict[str, Any] | None:
+    with _lock:
+        w = _k8s.get((ns, name))
+        return None if w is None or w["kind"] != kind else dict(w)
+
+
+def k8s_restart(ns: str, kind: str, name: str) -> bool:
+    """Rollout restart: pods novos (ReplicaSet novo) e, depois do atraso, sem defeito."""
+    with _lock:
+        w = _k8s.get((ns, name))
+        if w is None or w["kind"] != kind:
+            return False
+        w["rev"] += 1
+        w["salt"] = {}
+    _heal_later((ns, name), ("crash", "sidecar", "down"))
+    return True
+
+
+def k8s_scale(ns: str, kind: str, name: str, replicas: int | None = None) -> int | None:
+    """Réplicas atuais (e ajusta, se `replicas` vier). None se o workload não existe."""
+    with _lock:
+        w = _k8s.get((ns, name))
+        if w is None or w["kind"] != kind:
+            return None
+        before = int(w["replicas"])
+        if replicas is not None:
+            w["replicas"] = max(0, min(20, replicas))
+        return before
+
+
+def k8s_find_pod(ns: str, pod: str) -> dict[str, Any] | None:
+    """Pod pelo nome: dono (tipo e nome), ReplicaSet e UID (muda quando o pod é recriado)."""
+    with _lock:
+        for (wns, name), w in _k8s.items():
+            if wns != ns:
+                continue
+            for i, (pname, node) in enumerate(_pods(ns, name, w)):
+                if pname == pod:
+                    rs = _rs_name(ns, name, w) if w["kind"] == "deployment" else ""
+                    salt = w["salt"].get(i, 0)
+                    return {
+                        "kind": w["kind"],
+                        "workload": name,
+                        "replicaset": rs,
+                        "index": i,
+                        "node": node,
+                        "uid": _crc(f"{ns}/{pname}/{w['rev']}/{salt}") + "-uid",
+                    }
+    return None
+
+
+def k8s_replicaset_owner(ns: str, rs: str) -> str | None:
+    with _lock:
+        for (wns, name), w in _k8s.items():
+            if wns == ns and w["kind"] == "deployment" and _rs_name(ns, name, w) == rs:
+                return name
+    return None
+
+
+def k8s_delete_pod(ns: str, pod: str) -> bool:
+    """Recria o pod (nome novo). Se era o pod com defeito, o workload sara depois do atraso."""
+    found = k8s_find_pod(ns, pod)
+    if found is None:
+        return False
+    key = (ns, found["workload"])
+    with _lock:
+        w = _k8s[key]
+        w["salt"][found["index"]] = w["salt"].get(found["index"], 0) + 1
+    if found["index"] == 0:
+        _heal_later(key, ("crash", "sidecar"))
+    return True
 
 
 def _k8s_rows(metric: str) -> list[tuple[dict[str, str], float]] | None:
@@ -99,7 +220,7 @@ def _k8s_rows(metric: str) -> list[tuple[dict[str, str], float]] | None:
     rows: list[tuple[dict[str, str], float]] = []
     for (ns, name), w in _k8s.items():
         kind, fault, pods = w["kind"], w["fault"], _pods(ns, name, w)
-        bad_pods = len(pods) if fault == "down" else 1 if fault == "crash" else 0
+        bad_pods = len(pods) if fault == "down" else min(1, len(pods)) if fault == "crash" else 0
         available = len(pods) - bad_pods
         label = {"namespace": ns, kind: name}
         totals = {
@@ -117,7 +238,7 @@ def _k8s_rows(metric: str) -> list[tuple[dict[str, str], float]] | None:
             rows.append((label, len(pods)))
         elif metric == totals[1]:
             rows.append((label, available))
-        rs = f"{pods[0][0].rsplit('-', 1)[0]}" if kind == "deployment" else ""
+        rs = _rs_name(ns, name, w) if kind == "deployment" else ""
         if metric == "kube_replicaset_owner" and kind == "deployment":
             rows.append(
                 (

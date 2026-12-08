@@ -3,6 +3,7 @@
     python tools/fake_sources.py
 
     Prometheus falso: http://127.0.0.1:9099   Zabbix falso: http://127.0.0.1:9098
+    API Kubernetes falsa: https://127.0.0.1:9097 (junto com o Prometheus; ver fake_kube_api.py)
 
 Controle com `python tools/fake_ctl.py <prometheus|zabbix|ambos> <ação> [nó] [valor]`
 ou abrindo as URLs no navegador:
@@ -39,6 +40,21 @@ def _load(name: str) -> ModuleType:
     return mod
 
 
+def _kube_api(host: str) -> object:
+    """API Kubernetes falsa (HTTPS), que mexe no cluster do Prometheus falso."""
+    mod = _load("fake_kube_api")
+    try:
+        server = mod.serve(host, mod.PORT)
+    except OSError as exc:
+        raise SystemExit(
+            f"porta {mod.PORT} ocupada ({exc.strerror}). Já tem um falso rodando? "
+            "Feche o outro terminal (Ctrl+C) e rode de novo."
+        ) from None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"{'kubernetes':<10} falsa em https://{host}:{mod.PORT} (CA em tools/.fake-k8s/ca.pem)")
+    return server
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Prometheus e Zabbix falsos para desenvolvimento")
     ap.add_argument("--host", default="127.0.0.1")
@@ -63,11 +79,13 @@ def main() -> None:
             f"{kind:<10} falso em http://{args.host}:{port}  (controle: /control/down/web-02)",
             flush=True,
         )
+        if kind == "prometheus":
+            servers.append(_kube_api(args.host))
     print("Ctrl+C para sair.", flush=True)
     with contextlib.suppress(KeyboardInterrupt):
         threading.Event().wait()
     for s in servers:
-        s.shutdown()
+        s.shutdown()  # type: ignore[attr-defined]
 
 
 if __name__ == "__main__":

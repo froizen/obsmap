@@ -81,3 +81,35 @@ actions:
       service:
         type: enum
         choices: [W3SVC, windows_exporter]
+
+  # --- Kubernetes ----------------------------------------------------------------------
+  # Sem comando: `operation` é uma chamada fixa à API do cluster (rollout-restart, scale,
+  # delete-pod). O alvo é um workload de namespace liberado no inventário, num cluster com
+  # `credential`; `targets.groups` usa o grupo do namespace.
+
+  - id: k8s-rollout-restart
+    title: Reiniciar workload (rollout restart)
+    description: Troca os pods aos poucos, como kubectl rollout restart
+    os: kubernetes
+    operation: rollout-restart
+    risk: medium
+    alerts: [KubePodCrashLooping, KubePodNotReady, KubeDeploymentReplicasMismatch]
+    verify: { expect: ok, timeout_s: 180 }
+
+  - id: k8s-scale
+    title: Escalar réplicas
+    os: kubernetes
+    operation: scale
+    risk: medium
+    params:
+      replicas:
+        type: int
+        min: 1        # escalar para 0 desliga o serviço: se quiser permitir, use risk: high
+        max: 10
+
+  - id: k8s-recriar-pod
+    title: Recriar pod
+    description: Apaga um pod; o controlador cria outro no lugar
+    os: kubernetes
+    operation: delete-pod
+    risk: low

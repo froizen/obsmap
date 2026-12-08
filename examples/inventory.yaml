@@ -77,14 +77,17 @@ nodes:
     description: IIS de exemplo
     labels: { instance: "win-01:9182" }
 
-# Kubernetes, só leitura. Os workloads (Deployment, StatefulSet, DaemonSet) vêm do
-# kube-state-metrics que o Prometheus já coleta; aqui só se diz quais namespaces aparecem
-# (allowlist) e a qual grupo cada um pertence, para as permissões. Namespace fora da lista
-# não aparece. `selector` separa o cluster se o Prometheus coleta vários (ex.: {cluster: prod}).
-# No modo local, o Prometheus falso simula este cluster (tools/fake_prometheus.py).
+# Kubernetes. Os workloads (Deployment, StatefulSet, DaemonSet) vêm do kube-state-metrics
+# que o Prometheus já coleta; aqui só se diz quais namespaces aparecem (allowlist) e a qual
+# grupo cada um pertence, para as permissões. Namespace fora da lista não aparece nem recebe
+# ação. `selector` separa o cluster se o Prometheus coleta vários (ex.: {cluster: prod}).
+# `credential` (tipo kubernetes, em credentials.yaml) liga os runbooks de cluster; sem ela,
+# o cluster é só leitura. No modo local, o Prometheus falso simula este cluster e a API
+# falsa (tools/fake_kube_api.py) recebe as ações.
 clusters:
   - name: k8s-demo
-    description: Cluster de exemplo (só leitura)
+    description: Cluster de exemplo
+    credential: k8s-demo
     namespaces:
       loja: web
       pagamentos: app

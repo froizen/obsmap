@@ -140,3 +140,17 @@ def test_dados_velhos_viram_desconhecido(client: TestClient, state: AppState) ->
     assert {w["status"] for w in clusters[0]["workloads"]} == {"unknown"}
     detail = client.get("/api/k8s/k8s-demo/loja/deployment/checkout").json()
     assert detail["status"] == "unknown"
+
+
+def test_executor_e_verificacao_enxergam_o_workload(client: TestClient, state: AppState) -> None:
+    wid = "k8s-demo/loja/deployment/checkout"
+    health = state.health
+    assert state.manager.workloads is not None
+    w = state.manager.workloads(wid)
+    assert w is not None and w.id == wid
+    assert state.manager.workloads("k8s-demo/loja/deployment/nao-existe") is None
+    status = health.workload(wid)[1]
+    assert health.status_of(wid) == status
+    assert health.status_of("k8s-demo/loja/deployment/nao-existe") == "unknown"
+    outcome = client.portal.call(health.wait_for, [wid], frozenset({status}), 5)  # type: ignore[union-attr]
+    assert outcome == (True, {wid: status})
