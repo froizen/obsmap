@@ -96,3 +96,63 @@ jobs:
         if: always()
         working-directory: deploy/demo
         run: docker compose down -v
+
+  # Segundo vídeo: Kubernetes, sem Docker. Modo local do tutorial no runner: fontes falsas
+  # (Prometheus com kube-state-metrics e API Kubernetes em HTTPS) e `obsmap serve`.
+  gravar-k8s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instala o painel, o Playwright e o ffmpeg
+        run: |
+          pip install -r requirements.txt -r requirements-e2e.txt
+          pip install --no-deps -e .
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Sobe as fontes falsas e o painel (modo local)
+        run: |
+          cp examples/obsmap.env.local obsmap.env
+          nohup python tools/fake_sources.py > /tmp/fake.log 2>&1 &
+          for i in $(seq 1 20); do curl -s 'http://127.0.0.1:9099/api/v1/query?query=up' > /dev/null && break; sleep 1; done
+          pw="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$pw"
+          echo "OBSMAP_K8S_PW=$pw" >> "$GITHUB_ENV"
+          printf '%s\n%s\n' "$pw" "$pw" | obsmap create-user admin --role admin --groups '*' --actions '*'
+          nohup obsmap serve > /tmp/serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -s --fail http://127.0.0.1:8000/healthz > /dev/null && break; sleep 1; done
+          curl -s --fail http://127.0.0.1:8000/healthz
+      - name: Grava
+        env:
+          OBSMAP_DEMO_THEME: ${{ inputs.theme }}
+          OBSMAP_DEMO_OUT: demo-video
+        run: |
+          export OBSMAP_E2E_URL=http://localhost:8000 OBSMAP_E2E_USER=admin OBSMAP_E2E_PASSWORD="$OBSMAP_K8S_PW"
+          cd e2e && python gravar_k8s.py
+      - name: Converte para mp4
+        if: always()
+        working-directory: e2e/demo-video
+        run: |
+          for f in *.webm; do
+            [ -e "$f" ] || continue
+            ffmpeg -loglevel error -y -i "$f" -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart "${f%.webm}.mp4"
+          done
+          ls -la
+      - name: Auditoria íntegra depois da gravação
+        run: obsmap verify-audit
+      - name: Publica o vídeo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsmap-k8s-video
+          path: e2e/demo-video/*.mp4
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Logs em caso de falha
+        if: failure()
+        run: |
+          cat /tmp/serve.log || true
+          cat /tmp/fake.log || true
