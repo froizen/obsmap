@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -71,14 +72,17 @@ def build_inventory(
     nodenames: dict[str, str] | None = None,
     jobs: list[str] | None = None,
     group_label: str = "job",
+    reserved: Collection[str] = (),
 ) -> tuple[dict[str, Any], ImportReport]:
-    """Monta o dicionário do inventário (validado). Chaves dos dicionários: valor da instância."""
+    """Monta o dicionário do inventário (validado). Chaves dos dicionários: valor da instância.
+
+    `reserved`: nomes de nó que já existem (no inventário atual), para não colidir."""
     os_ids, windows, nodenames = os_ids or {}, windows or set(), nodenames or {}
     patterns = jobs or ["*"]
     report = ImportReport()
     groups: dict[str, dict[str, str]] = {}
     nodes: list[dict[str, Any]] = []
-    used: set[str] = set()
+    used: set[str] = set(reserved)
     seen: set[str] = set()
     for t in sorted(targets, key=lambda t: (t.labels.get("job", ""), t.instance)):
         if t.instance in seen:  # mesma instância em duas séries (ex.: dois jobs): a primeira

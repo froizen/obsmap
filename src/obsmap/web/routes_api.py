@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from obsmap.discovery import MAX_SNIPPET, DiscoveryError
 from obsmap.executor.manager import ExecError
 from obsmap.health import workload_summary
 from obsmap.inventory import Node
@@ -109,7 +110,26 @@ async def discovered(state: StateDep, auth: Admin) -> dict[str, Any]:
     """Alvos do Prometheus fora do inventário. Só mostra: nada aqui vira alvo de ação."""
     if state.discovery is None:
         return {"enabled": False, "items": [], "total": 0, "truncated": False}
-    return (await state.discovery.list()).to_dict()
+    return (await state.discovery.current()).to_dict()
+
+
+class SnippetBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    instances: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=200)]],
+        Field(min_length=1, max_length=MAX_SNIPPET),
+    ]
+
+
+@router.post("/discovered/snippet")
+async def discovered_snippet(body: SnippetBody, state: StateDep, auth: Admin) -> dict[str, Any]:
+    """Trecho de YAML para promover ao inventário. O painel não escreve o inventário."""
+    if state.discovery is None:
+        raise HTTPException(404, "descoberta desligada")
+    try:
+        return await state.discovery.snippet(body.instances)
+    except DiscoveryError as exc:
+        raise HTTPException(exc.status, exc.message) from None
 
 
 # --- estou vendo e manutenção ----------------------------------------------------------

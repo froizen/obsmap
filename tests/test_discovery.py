@@ -8,12 +8,13 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from obsmap import discovery as disc
 from obsmap.config import PrometheusSettings, Settings
 from obsmap.datasources.prometheus import PrometheusDatasource
-from obsmap.discovery import DiscoveryService
+from obsmap.discovery import DiscoveryError, DiscoveryService
 from obsmap.inventory import Inventory
 from obsmap.security.users import Role
 from obsmap.web.app import build_state, create_app
@@ -73,10 +74,17 @@ class FakeProm:
             if self.fail_alerts:
                 return httpx.Response(500)
             return httpx.Response(200, json={"status": "success", "data": {"alerts": ALERTS}})
+        query = request.url.params["query"]
+        if query != "up":  # consultas extras do trecho de YAML (distro, nodename, windows)
+            extra = {
+                "node_os_info": [{"metric": {"instance": "novo-01:9100", "id": "debian"}}],
+                "node_uname_info": [{"metric": {"instance": "novo-02:9100", "nodename": "web-01"}}],
+            }
+            data = {"resultType": "vector", "result": extra.get(query, [])}
+            return httpx.Response(200, json={"status": "success", "data": data})
         self.queries += 1
         if self.fail_up:
             return httpx.Response(500)
-        assert request.url.params["query"] == "up"
         data = {"resultType": "vector", "result": self.up}
         return httpx.Response(200, json={"status": "success", "data": data})
 
@@ -90,7 +98,7 @@ class FakeProm:
 
 async def test_so_o_que_o_inventario_nao_lista() -> None:
     fake = FakeProm()
-    result = await fake.service().list(now=1000)
+    result = await fake.service().current(now=1000)
     assert [d.instance for d in result.items] == ["novo-01:9100", "novo-02:9100"]
     first = result.items[0]
     assert first.up is False and first.alerts == 1 and first.job == "node"  # problema primeiro
@@ -101,29 +109,75 @@ async def test_so_o_que_o_inventario_nao_lista() -> None:
 async def test_cache_e_erro_mantem_ultima_leitura() -> None:
     fake = FakeProm()
     svc = fake.service(ttl_s=60)
-    await svc.list(now=1000)
-    await svc.list(now=1030)
+    await svc.current(now=1000)
+    await svc.current(now=1030)
     assert fake.queries == 1  # dentro do TTL: sem consulta nova
     fake.fail_up = True
-    result = await svc.list(now=1061)
+    result = await svc.current(now=1061)
     assert fake.queries == 2
     assert result.error and len(result.items) == 2 and result.at == 1000
     assert result.to_dict()["error"] == "Prometheus indisponível"  # sem detalhe
-    await svc.list(now=1070)
+    await svc.current(now=1070)
     assert fake.queries == 2  # erro também respeita o TTL: não martela o Prometheus
 
 
 async def test_alertas_fora_do_ar_viram_parcial() -> None:
     fake = FakeProm()
     fake.fail_alerts = True
-    result = await fake.service().list(now=0)
+    result = await fake.service().current(now=0)
     assert result.partial and len(result.items) == 2 and result.items[0].alerts == 0
 
 
 async def test_teto_de_descobertos(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(disc, "MAX_DISCOVERED", 1)
-    result = await FakeProm().service().list(now=0)
+    result = await FakeProm().service().current(now=0)
     assert len(result.items) == 1 and result.total == 2 and result.truncated
+
+
+async def test_trecho_de_yaml_para_promover() -> None:
+    fake = FakeProm()
+    svc = fake.service()
+    await svc.current(now=0)
+    out = await svc.snippet(["novo-01:9100", "novo-02:9100"])
+    data = yaml.safe_load(out["yaml"])
+    assert out["yaml"].startswith("# Gerado pelo painel")
+    assert "credential:" not in out["yaml"]
+    nodes = {n["labels"]["instance"]: n for n in data["nodes"]}
+    assert nodes["novo-01:9100"]["name"] == "novo-01"
+    assert nodes["novo-01:9100"]["distro"] == "debian"
+    # nodename web-01 já existe no inventário: o trecho não colide
+    assert nodes["novo-02:9100"]["name"] == "web-01-2"
+    assert set(data["groups"]) == {"blackbox", "node"}  # grupos novos (web já existe)
+    assert out["missing"] == []
+    # colado no inventário atual, continua válido
+    Inventory.model_validate(
+        {
+            "groups": {"web": {}, **data["groups"]},
+            "nodes": [n.model_dump() for n in INVENTORY.nodes] + data["nodes"],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "instances, status",
+    [
+        ([], 400),
+        (["novo-01:9100", "novo-01:9100"], 400),
+        (["web-01:9100"], 404),  # gerenciado: não está nos descobertos
+        (["10.0.0.9:22"], 404),  # qualquer coisa fora da última leitura
+    ],
+)
+async def test_trecho_so_da_ultima_leitura(instances: list[str], status: int) -> None:
+    svc = FakeProm().service()
+    await svc.current(now=0)
+    with pytest.raises(DiscoveryError) as exc:
+        await svc.snippet(instances)
+    assert exc.value.status == status
+
+
+async def test_trecho_sem_leitura_previa_recusa() -> None:
+    with pytest.raises(DiscoveryError):
+        await FakeProm().service().snippet(["novo-01:9100"])
 
 
 # --- rota -------------------------------------------------------------------------------
@@ -163,14 +217,32 @@ def test_so_admin_ve_os_descobertos(client: TestClient, state: AppState) -> None
 
     _login(client, "leitor")
     assert client.get("/api/discovered").status_code == 403
-    _login(client, "op", op)
+    csrf = _login(client, "op", op)
     assert client.get("/api/discovered").status_code == 403
-    _login(client, "adm", otp)
+    r = client.post(
+        "/api/discovered/snippet",
+        json={"instances": ["novo-01:9100"]},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 403
+    csrf = _login(client, "adm", otp)
     body = client.get("/api/discovered").json()
     assert body["enabled"] is True
     assert [d["instance"] for d in body["items"]] == ["novo-01:9100", "novo-02:9100"]
-    # descoberto não é alvo de nada: o executor e as marcas só conhecem o inventário
-    assert all(n["name"] != "novo-01" for n in client.get("/api/inventory").json()["nodes"])
+    r = client.post(
+        "/api/discovered/snippet",
+        json={"instances": ["novo-01:9100"]},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200 and r.json()["nodes"] == ["novo-01"]
+    r = client.post(
+        "/api/discovered/snippet",
+        json={"instances": ["10.0.0.9:22"]},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 404
+    # descoberto não vira nó: o inventário (a allowlist) continua o mesmo
+    assert [n["name"] for n in client.get("/api/inventory").json()["nodes"]] == ["web-01"]
 
 
 def test_descoberta_desligada(tmp_path: Path) -> None:

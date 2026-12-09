@@ -19,7 +19,10 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
+
+import yaml
 
 from obsmap.datasources.base import DatasourceError
 from obsmap.datasources.prometheus import PrometheusDatasource
@@ -27,7 +30,18 @@ from obsmap.inventory import Inventory
 
 log = logging.getLogger("obsmap.discovery")
 
+
+class DiscoveryError(Exception):
+    """Pedido de trecho inválido, com status HTTP sugerido."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
 MAX_DISCOVERED = 500
+MAX_SNIPPET = 50  # alvos por trecho de YAML
 MAX_TEXT = 200  # instância maior que isso é ignorada (não dá para referenciar com segurança)
 TTL_S = 60.0
 
@@ -89,7 +103,7 @@ class DiscoveryService:
     async def aclose(self) -> None:
         await self.prometheus.aclose()
 
-    async def list(self, now: float | None = None) -> DiscoveryResult:
+    async def current(self, now: float | None = None) -> DiscoveryResult:
         """Do cache; consulta o Prometheus no máximo a cada `ttl_s` (também depois de erro)."""
         async with self._lock:
             now = time.time() if now is None else now
@@ -135,3 +149,60 @@ class DiscoveryService:
         self._result = DiscoveryResult(
             items=items[:MAX_DISCOVERED], total=len(items), partial=partial, at=now
         )
+
+    async def snippet(self, instances: list[str]) -> dict[str, Any]:
+        """Trecho de YAML para promover alvos ao inventário. Não escreve nada: uma pessoa revisa
+        e cola no inventory.yaml. Só aceita instâncias da última leitura (o navegador não
+        consegue gerar trecho para um alvo qualquer)."""
+        from obsmap.prometheus_import import build_inventory, fetch_targets
+
+        if not instances or len(instances) > MAX_SNIPPET:
+            raise DiscoveryError(400, f"escolha de 1 a {MAX_SNIPPET} alvos")
+        if len(set(instances)) != len(instances):
+            raise DiscoveryError(400, "alvos repetidos")
+        async with self._lock:
+            current = {d.instance for d in self._result.items}
+        unknown = [i for i in instances if i not in current]
+        if unknown:
+            raise DiscoveryError(404, "alvo fora da última leitura dos descobertos")
+        try:
+            targets, os_ids, windows, nodenames = await fetch_targets(self.prometheus)
+        except DatasourceError as exc:
+            log.warning("descoberta: falha ao montar o trecho", extra={"error": str(exc)})
+            raise DiscoveryError(502, "Prometheus indisponível") from None
+        wanted = set(instances) - self.managed()  # pode ter entrado no inventário no meio
+        chosen = [t for t in targets if t.instance in wanted]
+        if not chosen:
+            raise DiscoveryError(404, "os alvos não aparecem mais no Prometheus")
+        inv = self.inventory
+        data, _ = build_inventory(
+            chosen, os_ids, windows, nodenames, reserved={n.name for n in inv.nodes}
+        )
+        new_groups = {g: v for g, v in data["groups"].items() if g not in inv.groups}
+        # o inventário atual com o trecho colado continua válido (nomes, grupos)
+        Inventory.model_validate(
+            {
+                "groups": {**{k: g.model_dump() for k, g in inv.groups.items()}, **new_groups},
+                "nodes": [n.model_dump() for n in inv.nodes] + data["nodes"],
+            }
+        )
+        found = {n["labels"]["instance"] for n in data["nodes"]}
+        return {
+            "yaml": render_snippet(new_groups, data["nodes"]),
+            "nodes": [n["name"] for n in data["nodes"]],
+            "new_groups": sorted(new_groups),
+            "missing": [i for i in instances if i not in found],
+        }
+
+
+def render_snippet(groups: dict[str, Any], nodes: list[dict[str, Any]]) -> str:
+    when = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    header = (
+        f"# Gerado pelo painel (Descobertos, não gerenciados) em {when}.\n"
+        "# REVISE antes de colar no inventory.yaml: ele é a allowlist do painel.\n"
+        "# Os grupos novos vão em `groups:` e os nós em `nodes:` (junte com o que já existe).\n"
+        "# Nenhum nó tem `credential`: aparecem no mapa e não executam até alguém configurar.\n\n"
+    )
+    body: dict[str, Any] = {"groups": groups} if groups else {}
+    body["nodes"] = nodes
+    return header + yaml.safe_dump(body, sort_keys=False, allow_unicode=True, width=100)
