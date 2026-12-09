@@ -1,4 +1,4 @@
-"""Grava o vídeo de demonstração (~2,5 min): alerta -> nó vermelho -> runbook -> nó verde.
+"""Grava o vídeo de demonstração (~3 min): alerta -> nó vermelho -> runbook -> nó verde.
 
 Roda contra a demo Docker no ar, como os testes e2e, mas em ritmo de gente: o cursor anda
 até cada botão, cada passo tem legenda na tela e as pausas dão tempo de ler. Nada é
@@ -214,6 +214,9 @@ def scenes(page: Any, operator_page: Any) -> None:
         "3 · Esperando o alerta",
         "InstanceDown dispara depois de 15 s com up = 0 (tempo real, sem corte)",
     )
+    page.wait_for_timeout(3000)
+    wall_scene(page, "web-02")
+
     suggestion = page.locator("#panel-suggest .suggest-item", has_text="Reiniciar node_exporter")
     expect(suggestion).to_be_visible(timeout=120_000)
     caption(page, "O alerta disparou", "e o catálogo sugere o runbook aprovado para ele")
@@ -283,13 +286,68 @@ def scenes(page: Any, operator_page: Any) -> None:
     point(page, audit.locator("tr").first, 6000)
 
     click(page, page.locator('[data-tab="map"]'))
+    discovered_scene(page)
     page.mouse.move(720, 120, steps=20)
     caption(
         page,
         "obsmap",
-        "self-hosted · Prometheus e Zabbix · RBAC, MFA, aprovação em duas pessoas, auditoria",
+        "self-hosted · Prometheus, Zabbix e Kubernetes · RBAC, MFA, duas pessoas, auditoria",
         6000,
     )
+
+
+def wall_scene(page: Any, problem: str) -> None:
+    """A parede da TV com o problema em destaque; volta ao mapa com o painel como estava."""
+    click(page, page.locator("#btn-wall"))
+    expect(page.locator("#view-wall")).to_be_visible()
+    tile = page.locator(".wtile", has_text=problem)
+    expect(tile).to_have_class(re.compile(r"\bbig\b"), timeout=15_000)
+    caption(
+        page, "Enquanto isso, na TV do NOC", "o problema vai para o começo, com há quanto tempo"
+    )
+    point(page, tile, 5000)
+    caption(page, "")  # a legenda cobriria a linha do tempo, no rodapé
+    point(page, page.locator("#wall-ticker li").first, 2500)
+    caption(
+        page,
+        "A linha do tempo registra cada mudança",
+        "e a TV avisa em letras grandes se perder a conexão",
+    )
+    page.wait_for_timeout(3500)
+    click(page, page.locator("#wall-exit"))
+    expect(page.locator("#view-main")).to_be_visible()
+    caption(page, "")
+
+
+def discovered_scene(page: Any) -> None:
+    """Alvos que o Prometheus coleta e o inventário não lista; o YAML para promover."""
+    zone = page.locator(".zone-disc")
+    expect(zone).to_have_count(1, timeout=70_000)  # a lista é lida no máximo por minuto
+    point(page, zone, 0)
+    caption(
+        page,
+        "8 · Descobertos, não gerenciados",
+        "o que o Prometheus coleta e o inventário não lista (só admin vê)",
+    )
+    page.wait_for_timeout(3500)
+    toggle = zone.locator(".zone-toggle")
+    if toggle.get_attribute("aria-expanded") != "true":
+        click(page, toggle)
+    card = zone.locator(".disc-card").first
+    expect(card).to_be_visible()
+    click(page, card.locator("input"))
+    click(page, zone.locator(".disc-tools .btn-primary"))
+    dialog = page.locator("#dlg-yaml")
+    expect(dialog).to_be_visible()
+    caption(
+        page,
+        "O trecho para promover ao inventário",
+        "uma pessoa revisa e cola: o painel nunca escreve o inventory.yaml",
+    )
+    point(page, page.locator("#yaml-text"), 5500)
+    click(page, page.locator("#yaml-close"))
+    expect(dialog).to_be_hidden()
+    caption(page, "")
 
 
 def main() -> int:
