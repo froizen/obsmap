@@ -30,6 +30,8 @@ const state = {
   since: {}, // nome -> quando o estado atual começou (visto por este navegador)
   lastHealthAt: 0, // quando chegou a última leitura de saúde (detecta conexão parada)
   liveState: "", // "", "live", "reconnecting" ou "polling"
+  discovered: null, // admin: alvos do Prometheus fora do inventário (/api/discovered)
+  discSel: new Set(), // instâncias marcadas para gerar o trecho de YAML
 };
 
 // Preferências de visualização: conveniência deste navegador, nunca dado de segurança.
@@ -1018,7 +1020,7 @@ function renderMap({ animate = false } = {}) {
     // a zona ainda fora da página não tem posição de origem: entra sem deslizar
     placeChildren(z.nodes, cards, animate && z.section.isConnected);
   }
-  sections.push(...clusterSections(filtering));
+  sections.push(...clusterSections(filtering), ...discoveredSection());
   if (sections.length === 0) {
     const msg = !state.inventory.nodes.length && !(state.health?.clusters || []).length
       ? "O inventário está vazio."
@@ -1220,6 +1222,163 @@ function clusterSections(filtering) {
   }
   return out;
 }
+
+// ---------- descobertos, não gerenciados (só admin) ----------
+// Alvos do Prometheus que o inventário não lista. Só mostra: nada aqui vira alvo de ação.
+// "Gerar YAML" pede ao servidor o trecho para uma pessoa revisar e colar no inventory.yaml;
+// o painel nunca escreve o inventário.
+
+async function loadDiscovered() {
+  if (state.me?.role !== "admin") return;
+  try {
+    state.discovered = await api("/api/discovered");
+  } catch (e) {
+    if (e.status === 401) return handleExpired();
+    return; // sem a lista, a seção só não aparece
+  }
+  const now = new Set((state.discovered.items || []).map((d) => d.instance));
+  for (const i of state.discSel) if (!now.has(i)) state.discSel.delete(i);
+  if (!$("#view-main").hidden && !state.wall) renderMap();
+}
+
+function matchesDiscovered(d) {
+  const { status, text } = state.filter;
+  if (status) return false; // os estados do topo contam só o que é gerenciado
+  if (state.view.problems && d.up && !d.alerts) return false;
+  return !text || [d.instance, d.job, "descoberto"].join(" ").toLowerCase().includes(text);
+}
+
+function discoveredZone() {
+  let z = mapView.zones.get("discovered");
+  if (z) return z;
+  const summary = el("p", { class: "zone-summary muted" });
+  const note = el("p", { class: "zone-note" });
+  const nodes = el("div", { class: "nodes disc-list", id: "zone-discovered" });
+  const count = el("span", { class: "muted" });
+  const toggle = el(
+    "button",
+    { type: "button", class: "zone-toggle", "aria-controls": "zone-discovered" },
+    icon("chevron"),
+    icon("search"),
+    el("span", {}, "Descobertos, não gerenciados"),
+  );
+  toggle.addEventListener("click", () => {
+    state.view.collapsed.discovered = toggle.getAttribute("aria-expanded") === "true";
+    saveViewPrefs();
+    renderMap();
+  });
+  const gen = el("button", { type: "button", class: "btn btn-primary btn-sm", onclick: () => generateYaml() }, icon("copy"), "Gerar YAML");
+  const all = el("button", { type: "button", class: "btn btn-sm", onclick: () => toggleAllDiscovered() }, "Marcar todos");
+  const tools = el("div", { class: "disc-tools" }, gen, all, el("span", { class: "muted" }, "Marque os alvos e gere o trecho para colar no inventory.yaml."));
+  const section = el(
+    "section",
+    { class: "zone zone-disc" },
+    el("div", { class: "zone-head" }, el("h3", {}, toggle), count),
+    note,
+    summary,
+    tools,
+    nodes,
+  );
+  z = { section, summary, note, nodes, toggle, count, tools, gen, all, sig: "" };
+  mapView.zones.set("discovered", z);
+  return z;
+}
+
+function discoveredCard(d) {
+  const checked = state.discSel.has(d.instance);
+  const box = el("input", { type: "checkbox", "aria-label": `Marcar ${d.instance}` });
+  box.checked = checked;
+  box.addEventListener("change", () => {
+    if (box.checked) state.discSel.add(d.instance);
+    else state.discSel.delete(d.instance);
+    renderMap();
+  });
+  const st = d.up ? "unmanaged" : "down";
+  return el(
+    "label",
+    { class: `disc-card disc-${st}${checked ? " selected" : ""}`, title: d.instance },
+    box,
+    el(
+      "span",
+      { class: "disc-text" },
+      el("strong", {}, d.instance),
+      el("span", { class: "muted" }, [d.job ? `job ${d.job}` : "sem job", d.up ? "no ar" : "fora do ar", d.alerts ? `${d.alerts} alerta${d.alerts > 1 ? "s" : ""}` : null].filter(Boolean).join(" · ")),
+    ),
+  );
+}
+
+function discoveredSection() {
+  const data = state.discovered;
+  if (state.me?.role !== "admin" || !data?.enabled) return [];
+  const items = data.items || [];
+  const filtering = Boolean(state.filter.status || state.filter.text || state.view.problems);
+  const matching = items.filter(matchesDiscovered);
+  if (filtering && !matching.length) return [];
+  if (!items.length && !data.error) return []; // nada fora do inventário: sem seção
+  const manual = state.view.collapsed.discovered;
+  const collapsed = typeof manual === "boolean" ? manual : true; // começa recolhida
+  const z = discoveredZone();
+  const down = items.filter((d) => !d.up).length;
+  z.count.textContent = `${data.total} alvo${data.total === 1 ? "" : "s"}${down ? ` · ${down} fora do ar` : ""} · só admin vê`;
+  z.toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  z.toggle.title = collapsed ? "Mostrar os alvos descobertos" : "Recolher";
+  z.section.classList.toggle("collapsed", collapsed);
+  const notes = ["Alvos do Prometheus que o inventário não lista. Aqui eles só aparecem: para agir, declare no inventory.yaml."];
+  if (data.error) notes.push("Prometheus indisponível: mostrando a última leitura.");
+  if (data.truncated) notes.push(`Mostrando ${items.length} de ${data.total}.`);
+  z.note.textContent = notes.join(" ");
+  z.note.classList.toggle("bad", Boolean(data.error));
+  z.summary.hidden = !collapsed;
+  z.summary.textContent = collapsed ? "Recolhido. Abra para ver e gerar o YAML de inventário." : "";
+  z.tools.hidden = collapsed;
+  z.gen.disabled = state.discSel.size === 0;
+  z.gen.lastChild.textContent = state.discSel.size ? `Gerar YAML (${state.discSel.size})` : "Gerar YAML";
+  const shown = collapsed ? [] : matching;
+  const sig = JSON.stringify([shown, [...state.discSel]]);
+  if (z.sig !== sig) {
+    z.sig = sig;
+    z.nodes.replaceChildren(...shown.map(discoveredCard));
+  }
+  return [z.section];
+}
+
+function toggleAllDiscovered() {
+  const items = (state.discovered?.items || []).filter(matchesDiscovered).slice(0, 50);
+  const all = items.length && items.every((d) => state.discSel.has(d.instance));
+  state.discSel = all ? new Set() : new Set(items.map((d) => d.instance));
+  renderMap();
+}
+
+async function generateYaml() {
+  const instances = [...state.discSel];
+  if (!instances.length) return;
+  if (instances.length > 50) return flash("Marque no máximo 50 alvos por vez.", "warn");
+  let out;
+  try {
+    out = await api("/api/discovered/snippet", { method: "POST", body: { instances } });
+  } catch (e) {
+    if (e.status === 401) return handleExpired();
+    return flash(e.message);
+  }
+  $("#yaml-text").value = out.yaml;
+  const info = [`${out.nodes.length} nó${out.nodes.length === 1 ? "" : "s"}`];
+  if (out.new_groups.length) info.push(`grupos novos: ${out.new_groups.join(", ")}`);
+  if (out.missing.length) info.push(`fora do Prometheus agora (ficaram de fora): ${out.missing.join(", ")}`);
+  $("#yaml-info").textContent = info.join(" · ");
+  $("#dlg-yaml").showModal();
+  $("#yaml-text").select();
+}
+
+$("#yaml-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("#yaml-text").value);
+    toast("YAML copiado. Revise e cole no inventory.yaml.", "ok", 3500);
+  } catch {
+    $("#yaml-text").select();
+    toast("Não deu para copiar automaticamente: use Ctrl+C.", "warn");
+  }
+});
+$("#yaml-close").addEventListener("click", () => $("#dlg-yaml").close());
 
 function workloadSummary(all, showing) {
   const counts = {};
@@ -1514,7 +1673,7 @@ function renderHive({ animate = false } = {}) {
   }
   placeChildren(hv.clusters, clusters, false);
   const filtering = Boolean(state.filter.status || state.filter.text || state.view.problems);
-  placeChildren(map, [hv.root, ...clusterSections(filtering)], false);
+  placeChildren(map, [hv.root, ...clusterSections(filtering), ...discoveredSection()], false);
   if (hv.hover) showHiveDetail(hv.hover); // detalhe acompanha a atualização ao vivo
 }
 
@@ -2378,8 +2537,11 @@ async function loadHistory() {
 function startHistory() {
   if (historyTimer) clearInterval(historyTimer);
   loadHistory();
+  loadDiscovered();
   historyTimer = setInterval(() => {
-    if (!document.hidden) loadHistory();
+    if (document.hidden) return;
+    loadHistory();
+    loadDiscovered();
   }, 60000);
 }
 

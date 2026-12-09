@@ -936,3 +936,15 @@ body.wall-on main { padding: 0; max-width: none; }
 .containers .c-state { display: block; }
 .containers .c-last { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
 .containers tr.bad .c-state { color: var(--warn); font-weight: 600; }
+
+/* descobertos, não gerenciados (só admin) */
+.zone-disc { border-style: dashed; }
+.disc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
+.disc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.disc-card { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; font-size: 13px; }
+.disc-card input { margin-top: 2px; }
+.disc-card.selected { border-style: solid; border-color: var(--accent); }
+.disc-card.disc-down { border-color: color-mix(in srgb, var(--bad) 55%, var(--border)); }
+.disc-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.disc-text strong { word-break: break-all; }
+.yaml-text { width: 100%; font-family: var(--mono); font-size: 12.5px; resize: vertical; white-space: pre; }

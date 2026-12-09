@@ -111,15 +111,16 @@ def test_comando_gera_inventario_valido(
     out = tmp_path / "inventario.yaml"
     assert main(["import-prometheus", str(out)]) == 0
     inv = load_inventory(out)
-    assert set(inv.groups) == {"node", "windows"}
-    assert len(inv.nodes) == 6
+    # 6 do inventário de exemplo + 3 que só o Prometheus conhece (os "descobertos")
+    assert set(inv.groups) == {"node", "postgres", "windows"}
+    assert len(inv.nodes) == 9
     web = inv.get("web-01")
     assert web is not None and web.distro == "ubuntu" and web.labels == {"instance": "web-01:9100"}
     win = inv.get("win-01")
     assert win is not None and win.os == "windows" and win.credential is None
     assert out.read_text(encoding="utf-8").startswith("# Gerado por `obsmap import-prometheus`")
     err = capsys.readouterr().err
-    assert "6 alvos; jobs: node (5), windows (1)" in err and "revise" in err
+    assert "9 alvos; jobs: node (7), postgres (1), windows (1)" in err and "revise" in err
 
     assert main(["import-prometheus", str(out)]) == 1  # não sobrescreve sem --force
     assert main(["import-prometheus", str(out), "--force", "--job", "windows"]) == 0

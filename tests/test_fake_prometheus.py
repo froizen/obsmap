@@ -103,3 +103,19 @@ async def test_cluster_kubernetes_do_tutorial(fake: str) -> None:
     await control("reset")
     assert set((await status()).values()) == {"ok"}
     await source.aclose()
+
+
+async def test_descobertos_do_tutorial(fake: str) -> None:
+    from obsmap.discovery import DiscoveryService
+
+    inv = load_inventory(ROOT / "examples/inventory.yaml")
+    svc = DiscoveryService(PrometheusDatasource(PrometheusSettings(url=fake)), inv)
+    result = await svc.current()
+    found = {d.instance: d for d in result.items}
+    assert set(found) == {"mon-01:9100", "legado-01:9100", "pg-02:9187"}
+    assert result.items[0].instance == "legado-01:9100"  # fora do ar vem primeiro
+    assert found["legado-01:9100"].alerts == 1 and found["pg-02:9187"].job == "postgres"
+    out = await svc.snippet(["mon-01:9100", "pg-02:9187"])
+    assert out["nodes"] == ["mon-01", "pg-02"] and out["new_groups"] == ["node", "postgres"]
+    assert "distro: debian" in out["yaml"]
+    await svc.aclose()

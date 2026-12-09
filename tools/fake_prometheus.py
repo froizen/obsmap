@@ -43,7 +43,13 @@ DEFAULT = {
     "win-01:9182": {"up": 1, "cpu": 8.0, "memory": 58.0, "disk": 44.0},
     "app-01:9100": {"up": 1, "cpu": 37.0, "memory": 52.0, "disk": 29.0},
     "cache-01:9100": {"up": 1, "cpu": 6.0, "memory": 34.0, "disk": 18.0},
+    # Alvos que o inventário de exemplo NÃO lista: aparecem para o admin em "Descobertos,
+    # não gerenciados" (o painel só mostra; para agir, precisam entrar no inventário).
+    "mon-01:9100": {"up": 1, "cpu": 14.0, "memory": 38.0, "disk": 22.0},
+    "legado-01:9100": {"up": 0, "cpu": 0.0, "memory": 0.0, "disk": 0.0},
+    "pg-02:9187": {"up": 1, "cpu": 9.0, "memory": 61.0, "disk": 47.0},
 }
+JOBS = {"pg-02:9187": "postgres"}  # job de cada alvo; padrão: node (ou windows na :9182)
 
 _lock = threading.Lock()
 _state: dict[str, dict[str, float]] = {}
@@ -365,6 +371,7 @@ DISTRO = {
     "db-01": "rocky",
     "app-01": "rocky",
     "cache-01": "alpine",
+    "mon-01": "debian",
 }
 
 
@@ -380,7 +387,7 @@ def _info(query: str) -> dict[str, Any] | None:
                 labels = {
                     "__name__": "up",
                     "instance": inst,
-                    "job": "windows" if windows else "node",
+                    "job": JOBS.get(inst, "windows" if windows else "node"),
                 }
             elif query == "node_os_info" and host in DISTRO:
                 labels = {"__name__": query, "instance": inst, "job": "node", "id": DISTRO[host]}

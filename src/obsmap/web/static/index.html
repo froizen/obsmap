@@ -343,6 +343,21 @@
     <p id="invite-expires" class="muted"></p>
   </dialog>
 
+  <dialog id="dlg-yaml" aria-labelledby="yaml-title">
+    <div class="dlg-head">
+      <h2 id="yaml-title">Promover ao inventário</h2>
+      <button id="yaml-close" type="button" class="icon-btn" aria-label="Fechar"><span data-icon="x"></span></button>
+    </div>
+    <p class="muted">O painel não muda o inventário sozinho: revise o trecho, cole no
+      <code>inventory.yaml</code> e reinicie o painel. Os nós entram sem credencial (aparecem no
+      mapa e não executam até alguém configurar).</p>
+    <p id="yaml-info"></p>
+    <textarea id="yaml-text" class="yaml-text" readonly rows="16" spellcheck="false" aria-label="Trecho de YAML"></textarea>
+    <div class="dlg-actions">
+      <button id="yaml-copy" type="button" class="btn btn-primary"><span data-icon="copy"></span>Copiar</button>
+    </div>
+  </dialog>
+
   <dialog id="dlg-run">
     <div class="dlg-head">
       <h2 id="dlg-title"></h2>
