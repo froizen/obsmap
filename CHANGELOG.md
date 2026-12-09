@@ -6,24 +6,12 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
-### Parede da TV com Kubernetes
-- Os contadores da parede somam nós e workloads (como o topo do mapa). Workload com
-  problema vira cartão grande, com `namespace/nome`, há quanto tempo e o motivo; os
-  saudáveis viram uma linha de resumo por cluster, que fica vermelha quando há problema ou
-  quando o cluster está sem dados do kube-state-metrics. A conta tela vê o mesmo, só leitura.
-
-### Vídeos da demo
-- O vídeo principal ganhou a parede da TV (durante a espera do alerta) e os descobertos, não
-  gerenciados (com o Gerar YAML).
-- Segundo vídeo, do Kubernetes, no mesmo workflow **Vídeo da demo** (`e2e/gravar_k8s.py`,
-  artefato `obsmap-k8s-video`): CrashLoopBackOff, parede, runbook sugerido, equivalente em
-  kubectl, rollout restart pela API e volta ao verde. Roda no modo local, sem Docker.
-
 ## [0.7.0] - 2026-12-09
 
 Descobertos, não gerenciados: o admin vê no mapa o que o Prometheus monitora e o inventário
 ainda não lista, e gera o trecho de YAML para promover esses alvos. O painel continua sem
-escrever o inventário.
+escrever o inventário. A parede da TV passa a mostrar o Kubernetes, e o vídeo da demo ganha
+um segundo, só do cluster.
 
 ### Descobertos, não gerenciados
 - Para o admin, uma seção no fim do mapa com os alvos do Prometheus (`up`) que nenhum nó do
@@ -36,6 +24,19 @@ escrever o inventário.
   `OBSMAP_DISCOVERY=false` desliga.
 - O Prometheus falso ganhou três alvos fora do inventário de exemplo (`mon-01`, `pg-02`,
   `legado-01`), que agora também aparecem no `import-prometheus` contra ele.
+
+### Parede da TV com Kubernetes
+- Os contadores da parede somam nós e workloads (como o topo do mapa). Workload com
+  problema vira cartão grande, com `namespace/nome`, há quanto tempo e o motivo; os
+  saudáveis viram uma linha de resumo por cluster, que fica vermelha quando há problema ou
+  quando o cluster está sem dados do kube-state-metrics. A conta tela vê o mesmo, só leitura.
+
+### Vídeos da demo
+- O vídeo principal ganhou a parede da TV (durante a espera do alerta) e os descobertos, não
+  gerenciados (com o Gerar YAML).
+- Segundo vídeo, do Kubernetes, no mesmo workflow **Vídeo da demo** (`e2e/gravar_k8s.py`,
+  artefato `obsmap-k8s-video`): CrashLoopBackOff, parede, runbook sugerido, equivalente em
+  kubectl, rollout restart pela API e volta ao verde. Roda no modo local, sem Docker.
 
 ## [0.6.0] - 2026-12-08
 
