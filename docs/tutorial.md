@@ -191,6 +191,9 @@ No topo aparece **`ao vivo · prometheus+zabbix`**, e os seis nós aparecem **ve
 - No painel do nó, operador e admin têm **Estou vendo** (a equipe e a TV veem quem está
   cuidando; some sozinho quando o nó volta a verde) e **Manutenção** (motivo e duração: o nó
   fica azul, sai da contagem de problemas e da parede, e volta sozinho no fim do prazo).
+- No fim do mapa, só para admin, a seção **Descobertos, não gerenciados** (recolhida) lista
+  três alvos que o Prometheus falso coleta e o inventário de exemplo não declara: `mon-01`,
+  `pg-02` e `legado-01` (fora do ar). Veja [Descobertos, não gerenciados](#descobertos-não-gerenciados).
 
 ### A8. Provocando problemas
 
@@ -595,6 +598,26 @@ Telegraf: aponte cada uma para a sua série, por exemplo
 
 **Conferir antes de abrir o painel:** `obsmap check-datasource` mostra quais consultas são
 próprias, quantos nós foram encontrados e os números de cada um.
+
+### Descobertos, não gerenciados
+
+Servidor novo entra no Prometheus e ninguém lembra de pôr no inventário: o mapa mostraria
+tudo verde sem ele. Para o admin, o painel lista no fim do mapa os alvos do `up` cujo
+`instance` não aparece em nenhum nó do inventário, com o `job`, se estão no ar e quantos
+alertas têm.
+
+- **Só o admin vê.** Alvo descoberto não tem grupo, então operador e leitor não veem nada.
+- **Só mostra.** Não tem runbook, "estou vendo", manutenção nem contador do topo: para agir, o
+  alvo precisa estar no inventário (a allowlist).
+- **Promover:** abra a seção, marque os alvos (até 50) e clique em **Gerar YAML**. O trecho vem
+  pronto para colar no `inventory.yaml`, com as regras do `import-prometheus` (nome pelo host
+  ou `nodename`, grupo pelo `job`, distro, sem credencial), sem colidir com os nomes que já
+  existem e só com os grupos novos. Revise, cole e reinicie o painel. **O painel nunca escreve
+  o inventário sozinho**: quem amplia a allowlist é uma pessoa, no arquivo versionado.
+- **Custo:** uma consulta a `up` e aos alertas no máximo por minuto, só enquanto um admin está
+  com o painel aberto, com teto de 500 alvos. Para desligar: `OBSMAP_DISCOVERY=false`.
+- Alvo que você não quer no mapa nem nos descobertos (o próprio Prometheus, um pushgateway):
+  ele continua aparecendo aqui. É informação, não alerta; a seção fica recolhida.
 
 ### Kubernetes
 

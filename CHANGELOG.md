@@ -6,6 +6,18 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+### Descobertos, não gerenciados
+- Para o admin, uma seção no fim do mapa com os alvos do Prometheus (`up`) que nenhum nó do
+  inventário usa: instância, `job`, se está no ar e quantos alertas tem. Só mostra: nada dali
+  vira alvo de runbook, "estou vendo" ou manutenção, e os contadores do topo não mudam.
+- **Gerar YAML:** marque até 50 alvos e receba o trecho para colar no `inventory.yaml` (regras
+  do `import-prometheus`, sem colidir com nomes existentes, só grupos novos, validado junto com
+  o inventário atual). O painel nunca escreve o inventário.
+- Consulta no máximo por minuto e só quando um admin pede, teto de 500 alvos;
+  `OBSMAP_DISCOVERY=false` desliga.
+- O Prometheus falso ganhou três alvos fora do inventário de exemplo (`mon-01`, `pg-02`,
+  `legado-01`), que agora também aparecem no `import-prometheus` contra ele.
+
 ## [0.6.0] - 2026-12-08
 
 Kubernetes no mapa e na ação: o cluster aparece a partir do kube-state-metrics que o

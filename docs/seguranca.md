@@ -92,6 +92,27 @@ Ações (rollout restart, escalar, recriar pod):
   `kubectl`; risco alto exige segunda pessoa; a verificação acompanha o workload até voltar a
   verde. O resultado guarda só a mensagem curta da API (sem corpo de resposta).
 
+## Descobertos, não gerenciados
+
+Descobrir serve para **mostrar**. Para **agir**, o alvo continua precisando estar declarado.
+
+- **Só admin** vê a lista (`GET /api/discovered`) e gera o trecho (`POST
+  /api/discovered/snippet`). Alvo descoberto não tem grupo, então o RBAC por grupo não daria
+  a ninguém além do admin.
+- **Nada da lista vira alvo:** o executor, "estou vendo", manutenção e links só conhecem o
+  inventário. A lista nunca entra nele.
+- **O painel não escreve o inventário.** "Promover" devolve um trecho de YAML para uma pessoa
+  revisar, colar e reiniciar. Uma sessão de admin roubada, ou uma série forjada no Prometheus
+  (alguém que consiga expor um alvo falso), não amplia a allowlist pelo navegador.
+- O trecho só aceita instâncias da **última leitura** dos descobertos (até 50), é gerado no
+  servidor com `yaml.safe_dump` e validado junto com o inventário atual antes de sair: rótulo
+  malicioso não injeta YAML nem quebra o arquivo.
+- Rótulos do Prometheus são texto não confiável: instância acima de 200 caracteres é ignorada,
+  `job` é cortado, e tudo é exibido como texto. Erro do Prometheus vai para o log; o navegador
+  recebe "Prometheus indisponível".
+- **Custo limitado:** consulta só quando um admin pede, no máximo a cada 60 s (também depois
+  de erro), teto de 500 alvos. `OBSMAP_DISCOVERY=false` desliga.
+
 ## Fonte de dados (Zabbix)
 
 - Token de API no cabeçalho `Authorization: Bearer`, nunca no corpo nem na URL. É obrigatório,

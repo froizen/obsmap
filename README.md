@@ -106,6 +106,10 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
   workload mostra cada pod e cada container: CrashLoopBackOff, OOMKilled, restarts recentes,
   sidecar com erro, CPU e memória (com cAdvisor). O inventário lista os namespaces liberados e
   o grupo de cada um, para as permissões. [Como configurar](docs/tutorial.md#kubernetes).
+- **Descobertos, não gerenciados:** o admin vê no mapa os alvos que o Prometheus coleta e o
+  inventário não lista (o servidor novo que ninguém declarou), marca os que quer e recebe o
+  trecho de YAML para colar no inventário. Descobrir serve para **mostrar**: para **agir**, o
+  alvo continua precisando estar declarado, e o painel nunca escreve o inventário sozinho.
 - **Kubernetes, ações:** rollout restart, escalar e recriar pod, pela API do cluster, com o
   runbook sugerido pelo alerta (`KubePodCrashLooping` sugere o restart) e verificação até o
   workload voltar a verde. ServiceAccount com RBAC mínimo por namespace, TLS verificado,
@@ -121,9 +125,8 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
   pod no painel.
 - **Saída ao vivo** das execuções, linha a linha, e runbooks Ansible.
 - **SSO** (OIDC) além de usuário local com MFA.
-- **Descobertos, não gerenciados:** o que o Prometheus coleta e o inventário não lista aparece
-  no mapa (só para admin, só leitura), com um atalho para promover ao inventário. Descobrir
-  serve para **mostrar**; para **agir**, o alvo continua precisando estar declarado.
+- **Descobertos, não gerenciados, além do Prometheus:** hosts do Zabbix e namespaces
+  Kubernetes fora do inventário.
 
 ## Arquitetura
 
@@ -233,6 +236,7 @@ o arquivo. Exemplo comentado: `examples/obsmap.env.local`.
 | `OBSMAP_CREDENTIALS` | `$OBSMAP_DATA_DIR/credentials.yaml` | onde estão as chaves |
 | `OBSMAP_PUBLIC_URL` | `http://localhost:8000` | fora de localhost precisa ser `https://` |
 | `OBSMAP_READ_ONLY` | `false` | modo só leitura: sem runbooks, sem credenciais, sem execução ([piloto](docs/producao.md#piloto-só-leitura)) |
+| `OBSMAP_DISCOVERY` | `true` | alvos do Prometheus fora do inventário, só para admin ([descobertos](docs/tutorial.md#descobertos-não-gerenciados)) |
 | `OBSMAP_BEHIND_PROXY` / `OBSMAP_FORWARDED_ALLOW_IPS` | `false` / `127.0.0.1` | proxy TLS na frente |
 | `OBSMAP_PROMETHEUS_URL` | vazio (sem saúde) | ex.: `http://prometheus:9090` |
 | `OBSMAP_PROMETHEUS_TOKEN_FILE` / `_CA_FILE` / `_VERIFY_TLS` | - / - / `true` | autenticação e TLS do Prometheus |
