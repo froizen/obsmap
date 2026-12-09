@@ -54,7 +54,7 @@ Precisa de Python 3.12 no servidor.
 ```bash
 sudo useradd --system --home-dir /var/lib/obsmap --shell /usr/sbin/nologin obsmap
 sudo python3.12 -m venv /opt/obsmap/venv
-git clone --branch v0.6.0 https://github.com/froizen/obsmap.git /tmp/obsmap
+git clone --branch v0.7.0 https://github.com/froizen/obsmap.git /tmp/obsmap
 sudo /opt/obsmap/venv/bin/pip install -r /tmp/obsmap/requirements.txt
 sudo /opt/obsmap/venv/bin/pip install --no-deps /tmp/obsmap
 

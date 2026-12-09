@@ -66,10 +66,11 @@ Concluídas (detalhes no CHANGELOG):
 
 Depois: modo só leitura e piloto no notebook, imports de inventário (Zabbix e Prometheus),
 "estou vendo" e manutenção, atalhos, comando visível antes de executar. Kubernetes: leitura
-pelo kube-state-metrics e ações fixas pela API (rollout restart, escalar, recriar pod).
+pelo kube-state-metrics e ações fixas pela API (rollout restart, escalar, recriar pod). Descobertos, não gerenciados
+(alvos do Prometheus fora do inventário, com trecho de YAML para promover).
 
 Próxima: escolher no roadmap do README (Kubernetes além disso, saída ao vivo, SSO,
-"descobertos, não gerenciados").
+descobertos no Zabbix e em namespaces Kubernetes).
 
 ## Critério de sucesso
 

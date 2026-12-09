@@ -6,6 +6,12 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
+Descobertos, não gerenciados: o admin vê no mapa o que o Prometheus monitora e o inventário
+ainda não lista, e gera o trecho de YAML para promover esses alvos. O painel continua sem
+escrever o inventário.
+
 ### Descobertos, não gerenciados
 - Para o admin, uma seção no fim do mapa com os alvos do Prometheus (`up`) que nenhum nó do
   inventário usa: instância, `job`, se está no ar e quantos alertas tem. Só mostra: nada dali
@@ -263,6 +269,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.7.0]: https://github.com/froizen/obsmap/releases/tag/v0.7.0
 [0.6.0]: https://github.com/froizen/obsmap/releases/tag/v0.6.0
 [0.5.1]: https://github.com/froizen/obsmap/releases/tag/v0.5.1
 [0.5.0]: https://github.com/froizen/obsmap/releases/tag/v0.5.0

@@ -15,7 +15,7 @@ name: obsmap
 
 services:
   painel:
-    image: ghcr.io/froizen/obsmap:${OBSMAP_VERSION:-0.6.0}
+    image: ghcr.io/froizen/obsmap:${OBSMAP_VERSION:-0.7.0}
     restart: unless-stopped
     env_file: obsmap.env
     environment:
