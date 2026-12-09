@@ -8,12 +8,15 @@ claro por que dá para confiar no painel (permissão, aprovação, auditoria). T
 
 Sem gravar nada à mão: no GitHub, **Actions → Vídeo da demo → Run workflow** (escolha o tema).
 O workflow sobe a demo Docker, roda [`e2e/gravar_demo.py`](../e2e/gravar_demo.py) e publica o
-artefato **obsmap-demo-video** (`.mp4` em 1440×900, uns 2,5 minutos, e um `.gif` curto para o README; guardado por 7 dias).
+artefato **obsmap-demo-video** (`.mp4` em 1440×900, uns 3 minutos, e um `.gif` curto para o README; guardado por 7 dias).
+No mesmo disparo, um segundo job grava o vídeo do **Kubernetes** (artefato **obsmap-k8s-video**, veja abaixo).
 
 - O fluxo é real: o coletor do web-02 é parado no container, o runbook roda por SSH e o verde
   vem do Prometheus. A espera do alerta aparece em tempo real, com legenda.
-- Cenas: mapa e colmeia, incidente, "Estou vendo", alerta com runbook sugerido, confirmação,
-  execução e verificação, pedido de risco alto de um operador rejeitado pelo admin, auditoria.
+- Cenas: mapa e colmeia, incidente, "Estou vendo", a parede da TV durante a espera do alerta,
+  alerta com runbook sugerido, confirmação, execução e verificação, pedido de risco alto de um
+  operador rejeitado pelo admin, auditoria e, no fim, os descobertos, não gerenciados (na demo,
+  o próprio painel e o Prometheus, que o Prometheus coleta e o inventário não lista).
 - Cada passo tem legenda na tela (vídeo para assistir sem som) e um cursor desenhado, porque a
   gravação do navegador não mostra o cursor de verdade.
 - Login e cadastro do MFA acontecem fora da gravação: o segredo TOTP não aparece no vídeo.
@@ -22,6 +25,23 @@ artefato **obsmap-demo-video** (`.mp4` em 1440×900, uns 2,5 minutos, e um `.gif
 Para gravar contra a demo local, com as mesmas variáveis dos testes e2e:
 `cd e2e && OBSMAP_E2E_URL=https://localhost:8443 OBSMAP_E2E_USER=... OBSMAP_E2E_PASSWORD=... python gravar_demo.py`
 (o usuário precisa ser um admin ainda sem MFA, como nos testes).
+
+### Vídeo do Kubernetes
+
+Uns 1,5 minuto, gravado por [`e2e/gravar_k8s.py`](../e2e/gravar_k8s.py) contra o
+[modo local do tutorial](tutorial.md), sem Docker: fontes falsas (Prometheus com
+kube-state-metrics e API Kubernetes em HTTPS) e `obsmap serve`.
+
+- Cenas: o cluster no mapa, um container do `checkout` em CrashLoopBackOff (cartão amarelo), a
+  parede com o workload em destaque e o resumo do cluster, pods do workload, runbook sugerido
+  pelo alerta, confirmação com o equivalente em kubectl, rollout restart pela API, volta ao
+  verde verificada e auditoria.
+- A falha é provocada no Prometheus falso; o rollout restart vai de verdade, por HTTPS e com
+  token, à API falsa, e o verde vem da saúde lida de novo.
+
+Para gravar na sua máquina, com as fontes falsas e o painel do modo local no ar e um admin
+ainda sem MFA: `cd e2e && OBSMAP_E2E_URL=http://localhost:8000 OBSMAP_E2E_USER=... OBSMAP_E2E_PASSWORD=... python gravar_k8s.py`
+(o Playwright precisa do ffmpeg dele: `python -m playwright install ffmpeg`).
 
 ## Antes de gravar à mão
 

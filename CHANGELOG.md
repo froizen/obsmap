@@ -12,6 +12,13 @@ entre versões menores, e ficam marcadas aqui.
   saudáveis viram uma linha de resumo por cluster, que fica vermelha quando há problema ou
   quando o cluster está sem dados do kube-state-metrics. A conta tela vê o mesmo, só leitura.
 
+### Vídeos da demo
+- O vídeo principal ganhou a parede da TV (durante a espera do alerta) e os descobertos, não
+  gerenciados (com o Gerar YAML).
+- Segundo vídeo, do Kubernetes, no mesmo workflow **Vídeo da demo** (`e2e/gravar_k8s.py`,
+  artefato `obsmap-k8s-video`): CrashLoopBackOff, parede, runbook sugerido, equivalente em
+  kubectl, rollout restart pela API e volta ao verde. Roda no modo local, sem Docker.
+
 ## [0.7.0] - 2026-12-09
 
 Descobertos, não gerenciados: o admin vê no mapa o que o Prometheus monitora e o inventário

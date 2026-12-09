@@ -49,7 +49,8 @@ acompanha o nó vê o que rodou e o resultado; a saída fica só para quem pode 
 A demo também sobe um [Zabbix completo](docs/tutorial.md#demo-com-zabbix-prometheus--zabbix-juntos)
 com um arquivo a mais, com o painel lendo as duas fontes. O workflow manual **Vídeo da demo**
 grava esse fluxo no CI, com legendas, a partir da demo real (`e2e/gravar_demo.py`; roteiro em
-[docs/roteiro-video.md](docs/roteiro-video.md)).
+[docs/roteiro-video.md](docs/roteiro-video.md)), e um segundo vídeo com o mesmo fluxo num
+workload Kubernetes (`e2e/gravar_k8s.py`).
 
 ## O que o obsmap é, e o que não é
 
