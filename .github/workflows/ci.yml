@@ -220,7 +220,8 @@ jobs:
         run: |
           curl -sk --fail https://localhost:9443/healthz
           docker compose exec -T painel obsmap check-datasource | tee /tmp/check.txt
-          grep -q "ok: 5 de 5 nós encontrados" /tmp/check.txt
+          # os 7 alvos do job node no Prometheus falso (inclui mon-01 e legado-01, fora do inventário de exemplo)
+          grep -q "ok: 7 de 7 nós encontrados" /tmp/check.txt
           docker compose exec -T painel obsmap check-config | tee /tmp/config.txt
           grep -q "modo só leitura" /tmp/config.txt
           # a porta só existe em 127.0.0.1
