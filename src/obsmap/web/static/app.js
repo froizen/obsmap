@@ -2711,13 +2711,16 @@ function statusSince(name, h) {
 }
 
 function wallMeta(name, h) {
+  // workload não tem CPU/memória/disco: as réplicas fazem o papel das barras
+  const replicas = isWorkload(name) ? `${h.available ?? "?"}/${h.desired ?? "?"} réplicas` : "";
   if (PROBLEM.has(h.status)) {
     const since = statusSince(name, h);
-    return [since ? `há ${fmtDuration(Date.now() - since)}` : "", (h.reasons || [])[0] || ""].filter(Boolean).join(" · ");
+    const reason = (h.reasons || [])[0] || replicas; // o motivo do workload já cita as réplicas
+    return [since ? `há ${fmtDuration(Date.now() - since)}` : "", reason].filter(Boolean).join(" · ");
   }
   if (h.status === "unknown") return "sem dados da fonte";
   if (h.status === "maintenance") return `até ${fmtClock(h.maintenance.until)} · ${h.maintenance.reason}`;
-  return ""; // ok: as barras de CPU, memória e disco já dizem tudo
+  return replicas; // ok: as barras de CPU, memória e disco já dizem tudo
 }
 
 // CPU, memória e disco do nó: [rótulo, valor] só do que tem dado.
@@ -2752,7 +2755,8 @@ function wallTile(n) {
     const meta = el("span", { class: "wt-meta" });
     const bars = el("span", { class: "wt-bars" });
     const ack = el("span", { class: "wt-ack" });
-    t = el("div", { class: "wtile" }, el("span", { class: "wt-name" }, n.name), st, ack, bars, meta);
+    const name = el("span", { class: "wt-name", title: n.name }, isWorkload(n.name) ? icon("kube") : null, itemLabel(n.name));
+    t = el("div", { class: "wtile" }, name, st, ack, bars, meta);
     t._ack = ack;
     t._st = st;
     t._meta = meta;
@@ -2765,7 +2769,7 @@ function wallTile(n) {
   }
   const h = nodeHealth(n.name);
   const changed = t.classList.contains("changed");
-  t.className = `wtile st-${h.status}${PROBLEM.has(h.status) ? " big" : ""}${changed ? " changed" : ""}`;
+  t.className = `wtile st-${h.status}${PROBLEM.has(h.status) ? " big" : ""}${isWorkload(n.name) ? " wt-k8s" : ""}${changed ? " changed" : ""}`;
   t._st.replaceChildren(el("span", { class: "dot" }), HEALTH_LABEL[h.status]);
   const metrics = metricsOf(h);
   t._bars.hidden = metrics.length === 0; // fora do ar: sem métrica, fica o motivo
@@ -2779,8 +2783,10 @@ function wallTile(n) {
 function renderWall() {
   if (!state.wall) return;
   const nodes = state.inventory.nodes;
+  const workloads = [...state.workloads.values()];
   const counts = { down: 0, critical: 0, warning: 0, ok: 0, unknown: 0, maintenance: 0 };
   for (const n of nodes) counts[nodeHealth(n.name).status] += 1;
+  for (const w of workloads) if (w.status in counts) counts[w.status] += 1;
   if (!wallView.counts) {
     wallView.counts = new Map();
     for (const key of ["down", "critical", "warning", "ok", "unknown", "maintenance"]) {
@@ -2796,11 +2802,14 @@ function renderWall() {
     c.box.classList.toggle("alarm", (key === "down" || key === "critical") && counts[key] > 0);
   }
 
+  // Workloads: só os com problema viram cartão (um cluster tem dezenas de Deployments);
+  // os saudáveis entram no resumo por cluster, abaixo.
   const big = nodes.length > WALL_TILE_LIMIT;
-  const list = nodes
-    .filter((n) => !big || PROBLEM.has(nodeHealth(n.name).status))
-    .sort((a, b) => SEVERITY[nodeHealth(a.name).status] - SEVERITY[nodeHealth(b.name).status] || a.name.localeCompare(b.name));
-  let tiles = list.map(wallTile);
+  const list = [
+    ...nodes.filter((n) => !big || PROBLEM.has(nodeHealth(n.name).status)).map((n) => n.name),
+    ...workloads.filter((w) => PROBLEM.has(w.status)).map((w) => w.id),
+  ].sort((a, b) => SEVERITY[nodeHealth(a).status] - SEVERITY[nodeHealth(b).status] || itemLabel(a).localeCompare(itemLabel(b)));
+  let tiles = list.map((name) => wallTile({ name }));
   if (big && !tiles.length) {
     wallView.allOk ||= el("div", { class: "wall-allok" }, el("span", { class: "dot st-ok" }), "Tudo em ordem");
     tiles = [wallView.allOk];
@@ -2812,28 +2821,47 @@ function renderWall() {
   }
   state.changed = new Set();
 
+  const groups = big
+    ? Object.keys(state.inventory.groups).map((g) => {
+        const members = nodes.filter((n) => n.group === g);
+        if (!members.length) return null;
+        const bad = members.filter((n) => PROBLEM.has(nodeHealth(n.name).status)).length;
+        return el(
+          "span",
+          { class: `wall-group${bad ? " has-problem" : ""}` },
+          el("strong", {}, g),
+          bad ? `${bad} com problema · ${members.length - bad} ok` : `${members.length} ok`,
+        );
+      })
+    : [];
   const summary = $("#wall-summary");
-  summary.hidden = !big;
-  if (big) {
-    summary.replaceChildren(
-      ...Object.keys(state.inventory.groups)
-        .map((g) => {
-          const members = nodes.filter((n) => n.group === g);
-          if (!members.length) return null;
-          const bad = members.filter((n) => PROBLEM.has(nodeHealth(n.name).status)).length;
-          return el(
-            "span",
-            { class: `wall-group${bad ? " has-problem" : ""}` },
-            el("strong", {}, g),
-            bad ? `${bad} com problema · ${members.length - bad} ok` : `${members.length} ok`,
-          );
-        })
-        .filter(Boolean),
-    );
-  }
+  const entries = [...groups, ...wallClusterSummary()].filter(Boolean);
+  summary.hidden = entries.length === 0;
+  summary.replaceChildren(...entries);
   renderWallTicker();
   renderWallStatus();
   renderWallClock();
+}
+
+// Uma linha por cluster: quantos workloads estão bem. Sem dados do kube-state-metrics, a
+// linha avisa: a TV não pode deixar um cluster "sumir" e parecer tudo verde.
+function wallClusterSummary() {
+  return (state.health?.clusters || []).map((c) => {
+    const all = c.workloads.map((w) => workloadOf(w.id)).filter(Boolean);
+    const bad = all.filter((w) => PROBLEM.has(w.status)).length;
+    let text;
+    if (c.error) text = "sem dados do kube-state-metrics";
+    else if (!all.length) text = "nenhum workload nos namespaces liberados";
+    else text = bad ? `${bad} com problema · ${all.length - bad} ok` : `${all.length} workloads ok`;
+    if (!c.error && c.stale) text += " · dados desatualizados";
+    return el(
+      "span",
+      { class: `wall-group wall-k8s${bad || c.error ? " has-problem" : ""}` },
+      icon("kube"),
+      el("strong", {}, c.name),
+      text,
+    );
+  });
 }
 
 function renderWallTimes() {

@@ -863,6 +863,9 @@ body.wall-on main { padding: 0; max-width: none; }
 .wall-group { padding: 8px 14px; border-radius: 10px; background: var(--w-tile); border: 1px solid var(--w-line); font-size: 15px; color: var(--w-muted); }
 .wall-group strong { color: var(--w-text); text-transform: uppercase; letter-spacing: 0.08em; margin-right: 8px; }
 .wall-group.has-problem { border-color: var(--bad); color: #f3b4b4; }
+.wall-k8s { display: inline-flex; align-items: center; gap: 8px; }
+.wall-k8s strong { margin-right: 0; text-transform: none; letter-spacing: 0; }
+.wtile.wt-k8s .wt-name .icon { width: 0.9em; height: 0.9em; margin-right: 10px; vertical-align: -0.08em; }
 .wall-ticker { list-style: none; margin: auto 0 0; padding: 12px 0 0; border-top: 1px solid var(--w-line); display: grid; gap: 5px; font-size: clamp(13px, 1vw, 16px); }
 .wall-ticker li { display: flex; align-items: center; gap: 12px; color: var(--w-muted); }
 .wall-ticker li:first-child { color: var(--w-text); }
