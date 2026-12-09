@@ -325,8 +325,7 @@ e2e/            testes no navegador (Playwright) contra a demo Docker
 - O Zabbix é testado no CI contra o Zabbix real da demo (7.0 LTS e 8.0); ainda falta rodar
   contra uma instalação de produção, com templates e permissões de verdade.
 - Kubernetes: só Deployment, StatefulSet e DaemonSet (Jobs e pods soltos ainda não
-  aparecem) e só três ações (rollout restart, escalar, recriar pod). A parede da TV mostra só
-  os nós por enquanto.
+  aparecem) e só três ações (rollout restart, escalar, recriar pod).
 - Outras limitações e o que já tem mitigação: [docs/seguranca.md](docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
 ## Contribuir, segurança e licença

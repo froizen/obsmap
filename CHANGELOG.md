@@ -6,6 +6,12 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+### Parede da TV com Kubernetes
+- Os contadores da parede somam nós e workloads (como o topo do mapa). Workload com
+  problema vira cartão grande, com `namespace/nome`, há quanto tempo e o motivo; os
+  saudáveis viram uma linha de resumo por cluster, que fica vermelha quando há problema ou
+  quando o cluster está sem dados do kube-state-metrics. A conta tela vê o mesmo, só leitura.
+
 ## [0.7.0] - 2026-12-09
 
 Descobertos, não gerenciados: o admin vê no mapa o que o Prometheus monitora e o inventário

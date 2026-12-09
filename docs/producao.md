@@ -188,6 +188,9 @@ O mesmo fluxo roda no CI a cada push (job `piloto`), contra um Prometheus falso.
 
 A **parede** é o mapa em tela cheia para a TV da sala de operação: só leitura, com o que
 está com problema em destaque e um aviso grande se a TV perder a conexão com o painel.
+Com cluster Kubernetes no inventário, os contadores somam nós e workloads, o workload com
+problema vira cartão grande (com as réplicas e o motivo) e os saudáveis viram uma linha de
+resumo por cluster; cluster sem dados do kube-state-metrics aparece em vermelho nessa linha.
 Qualquer pessoa logada abre pelo botão **Parede** no mapa; para a TV, use uma conta própria:
 
 1. Na aba **Usuários**, crie uma conta com o papel **tela** e marque só os grupos que a TV
