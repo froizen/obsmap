@@ -6,6 +6,12 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-10
+
+Saída ao vivo também no Windows: runbooks por WinRM mostram a saída enquanto rodam, com os
+erros do PowerShell já em texto. Cancelar, estourar o prazo ou o limite de saída agora
+encerra o comando no Windows, em vez de deixá-lo rodando até o fim.
+
 ### Saída ao vivo no WinRM
 - Runbooks em Windows também mostram a saída ao vivo no painel do nó e no detalhe da
   execução, com as mesmas regras do SSH (só quem vê a saída, mesmo teto, nada gravado a mais).
@@ -333,6 +339,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.10.0]: https://github.com/froizen/obsmap/releases/tag/v0.10.0
 [0.9.0]: https://github.com/froizen/obsmap/releases/tag/v0.9.0
 [0.8.0]: https://github.com/froizen/obsmap/releases/tag/v0.8.0
 [0.7.0]: https://github.com/froizen/obsmap/releases/tag/v0.7.0
