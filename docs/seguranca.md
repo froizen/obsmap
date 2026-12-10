@@ -213,6 +213,27 @@ com o inventário em Python, resposta limitada, e só os nós dos grupos visíve
 consulta no máximo uma vez por minuto, quantas abas estiverem abertas, inclusive quando a
 fonte está fora (não martela um Prometheus com problema).
 
+## Saída ao vivo das execuções
+
+Enquanto um runbook roda por SSH, a saída chega ao painel do nó e ao detalhe da execução por
+`GET /api/runs/{id}/live` (SSE), em pedaços. Os cuidados:
+
+- **Quem vê:** só quem já vê a saída completa da execução (`output_visible`: admin, quem
+  pediu e quem pode executar aquele runbook em todos os alvos). Leitor recebe 403, como na
+  saída gravada. A sessão e essa permissão são conferidas de novo a cada 5 s: revogar a sessão
+  ou tirar a permissão no meio encerra o stream sem mandar mais nada.
+- **Nada novo é gravado:** a saída ao vivo fica só em memória, por execução, alvo e stream, e
+  é descartada quando a execução termina. O resultado vai para o banco como antes, e a
+  auditoria continua sem a saída (só tamanho e hash).
+- **Mesmo teto:** só passa para o buffer o que coube no limite de bytes da execução
+  (`OBSMAP_MAX_OUTPUT_BYTES`); o excedente interrompe a execução, como antes.
+- **Limites:** o stream entra no mesmo limite de 5 conexões por usuário e 200 no total; os
+  pedaços são juntados a cada 0,3 s (no máximo uns 3 eventos por segundo).
+- **Executor sem mudança de interface:** o gerenciador entrega o destino da saída por uma
+  variável de contexto que vale só dentro da tarefa daquele alvo; executor sem suporte (WinRM,
+  que só devolve a saída no fim, e os runbooks de cluster, que não têm saída de comando)
+  simplesmente não manda nada ao vivo.
+
 ## Modo só leitura
 
 `OBSMAP_READ_ONLY=true` é para o piloto numa empresa: o argumento para aprovar o teste é que

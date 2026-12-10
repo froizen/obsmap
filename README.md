@@ -34,7 +34,8 @@ dispara, o runbook roda por SSH e o painel confere no Prometheus que o nó volto
 3. **Runbook aprovado.** No painel do nó aparece *Reiniciar node_exporter*, sugerido porque o
    catálogo diz que ele resolve `InstanceDown`. O operador confirma, e o servidor valida papel,
    grupo, ação, risco e limites antes de abrir a conexão SSH.
-4. **Nó volta a verde.** Depois de executar, o painel reconsulta a fonte de dados até o nó
+4. **Nó volta a verde.** A saída do comando aparece ao vivo no painel do nó (só para quem pode
+   executar). Depois de executar, o painel reconsulta a fonte de dados até o nó
    normalizar (ou até o prazo) e marca a execução como *voltou a verde* ou *não normalizou*.
 
 | Mapa com o nó em alerta | Confirmação antes de executar |
@@ -124,7 +125,7 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
 
 - **Kubernetes, mais:** Jobs e CronJobs no mapa, desfazer rollout (`rollout undo`) e logs do
   pod no painel.
-- **Saída ao vivo** das execuções, linha a linha, e runbooks Ansible.
+- **Saída ao vivo no WinRM** (hoje a execução Windows mostra a saída no fim) e runbooks Ansible.
 - **SSO** (OIDC) além de usuário local com MFA.
 - **Descobertos, não gerenciados, além do Prometheus:** hosts do Zabbix e namespaces
   Kubernetes fora do inventário.

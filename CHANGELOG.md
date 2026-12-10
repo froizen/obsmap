@@ -6,6 +6,19 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+### Saída ao vivo das execuções
+- Enquanto o runbook roda por SSH, a saída aparece no painel do nó, linha a linha, com o selo
+  "ao vivo"; quando termina, fica ali marcada até a próxima execução ou a troca de nó. O
+  detalhe da execução também mostra a saída ao vivo e, no fim, o resultado gravado.
+- `GET /api/runs/{id}/live` (SSE): só para quem vê a saída completa, sessão e permissão
+  conferidas de novo a cada 5 s, mesmo teto de bytes, nada gravado além do que já era. WinRM e
+  runbooks de cluster continuam mostrando o resultado no fim.
+- O vídeo da demo mostra a saída chegando, e o e2e do CI confere que ela aparece.
+
+### Vídeo do Kubernetes
+- O workflow **Vídeo da demo** também gera um GIF curto do vídeo do Kubernetes
+  (`obsmap-k8s.gif`), para o README.
+
 ## [0.7.0] - 2026-12-09
 
 Descobertos, não gerenciados: o admin vê no mapa o que o Prometheus monitora e o inventário

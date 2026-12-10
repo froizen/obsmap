@@ -69,8 +69,10 @@ Depois: modo só leitura e piloto no notebook, imports de inventário (Zabbix e 
 pelo kube-state-metrics e ações fixas pela API (rollout restart, escalar, recriar pod). Descobertos, não gerenciados
 (alvos do Prometheus fora do inventário, com trecho de YAML para promover).
 
-Próxima: escolher no roadmap do README (Kubernetes além disso, saída ao vivo, SSO,
-descobertos no Zabbix e em namespaces Kubernetes).
+Depois: saída ao vivo das execuções SSH (SSE, só para quem vê a saída).
+
+Próxima: escolher no roadmap do README (Kubernetes além disso, SSO, descobertos no Zabbix e
+em namespaces Kubernetes, saída ao vivo no WinRM).
 
 ## Critério de sucesso
 
