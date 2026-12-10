@@ -6,6 +6,12 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
+Saída ao vivo: enquanto o runbook roda por SSH, a saída chega ao painel do nó e ao detalhe
+da execução, só para quem pode ver a saída e sem gravar nada além do que já era gravado. O
+README ganha o fluxo no Kubernetes, com GIF gravado pelo CI.
+
 ### Saída ao vivo das execuções
 - Enquanto o runbook roda por SSH, a saída aparece no painel do nó, linha a linha, com o selo
   "ao vivo"; quando termina, fica ali marcada até a próxima execução ou a troca de nó. O
@@ -15,9 +21,11 @@ entre versões menores, e ficam marcadas aqui.
   runbooks de cluster continuam mostrando o resultado no fim.
 - O vídeo da demo mostra a saída chegando, e o e2e do CI confere que ela aparece.
 
-### Vídeo do Kubernetes
-- O workflow **Vídeo da demo** também gera um GIF curto do vídeo do Kubernetes
-  (`obsmap-k8s.gif`), para o README.
+### README e vídeos
+- Tópico "Também no Kubernetes" no começo do README, com o GIF do fluxo no cluster
+  (CrashLoopBackOff, runbook sugerido, rollout restart, volta ao verde).
+- O workflow **Vídeo da demo** também gera esse GIF (`obsmap-k8s.gif`), e o GIF principal
+  foi regravado com a saída ao vivo.
 
 ## [0.7.0] - 2026-12-09
 
@@ -296,6 +304,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.8.0]: https://github.com/froizen/obsmap/releases/tag/v0.8.0
 [0.7.0]: https://github.com/froizen/obsmap/releases/tag/v0.7.0
 [0.6.0]: https://github.com/froizen/obsmap/releases/tag/v0.6.0
 [0.5.1]: https://github.com/froizen/obsmap/releases/tag/v0.5.1

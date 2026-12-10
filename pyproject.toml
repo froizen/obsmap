@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "obsmap"
-version = "0.7.0"
+version = "0.8.0"
 description = "Mapa vivo de infraestrutura com ações de runbook auditadas"
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
