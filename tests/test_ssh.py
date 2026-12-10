@@ -163,3 +163,19 @@ async def test_porta_fechada_vira_erro(
 ) -> None:
     r = await SSHRunner(HostKeyStore(db)).run(_node(1), _cred(client_key[1]), "uptime", 5, 1024)
     assert r.status in {"error", "timeout"}
+
+
+async def test_saida_ao_vivo_por_stream_e_com_o_mesmo_teto(
+    db: Database, client_key: tuple[asyncssh.SSHKey, Path], server: tuple[Any, int]
+) -> None:
+    from obsmap.executor.live import LiveOutput, current_sink
+
+    runner = SSHRunner(HostKeyStore(db))
+    run = LiveOutput().start("r1", ["lab-01"])
+    current_sink.set(run.sink("lab-01"))
+    r = await runner.run(_node(server[1]), _cred(client_key[1]), "fail", 10, 1024)
+    assert r.status == "failed"
+    assert bytes(run.data[("lab-01", "stderr")]) == b"deu ruim\n"
+    r = await runner.run(_node(server[1]), _cred(client_key[1]), "spam", 10, 1000)
+    assert r.status == "truncated"
+    assert bytes(run.data[("lab-01", "stdout")]) == b"x" * 1000  # nem um byte além do teto

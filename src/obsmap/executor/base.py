@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, Protocol
 
@@ -45,8 +46,9 @@ class Runner(Protocol):
 class CappedBuffer:
     """Acumula bytes até um limite; o excedente é descartado e marcado."""
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int, on_accept: Callable[[bytes], None] | None = None) -> None:
         self.limit = limit
+        self.on_accept = on_accept  # recebe só o que coube (saída ao vivo, executor/live.py)
         self._parts: list[bytes] = []
         self._size = 0
         self.truncated = False
@@ -62,6 +64,8 @@ class CappedBuffer:
             self.truncated = True
         self._parts.append(data)
         self._size += len(data)
+        if self.on_accept is not None:
+            self.on_accept(data)
         return not self.truncated
 
     def text(self) -> str:

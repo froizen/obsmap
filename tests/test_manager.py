@@ -13,6 +13,7 @@ from obsmap.config import Limits
 from obsmap.credentials import Credentials
 from obsmap.db import Database
 from obsmap.executor.base import TargetResult
+from obsmap.executor.live import emit
 from obsmap.executor.manager import ExecError, ExecutionManager
 from obsmap.inventory import Inventory, Node
 from obsmap.security.users import Role, UserStore
@@ -68,6 +69,7 @@ class FakeRunner:
         self, node: Node, credential: Any, command: str, timeout_s: int, max_output: int
     ) -> TargetResult:
         self.calls.append((node.name, command))
+        emit("stdout", f"parcial de {node.name}\n".encode())  # como o SSH faz a cada pedaço
         if self.blocking:
             await self.block.wait()
         return TargetResult(node.name, "ok", exit_code=0, stdout="saida secreta")
@@ -293,3 +295,22 @@ def test_interrompidas_no_boot(env: dict[str, Any]) -> None:
     )
     assert env["mgr"].mark_interrupted() == 1
     assert env["mgr"].get(env["op"], "x")["status"] == "interrupted"
+
+
+async def test_saida_ao_vivo_enquanto_roda(env: dict[str, Any]) -> None:
+    mgr: ExecutionManager = env["mgr"]
+    runner: FakeRunner = env["runner"]
+    runner.blocking = True
+    run = mgr.submit(env["op"], "uptime", ["web-01", "web-02"], {})
+    live = mgr.live.get(run["id"])
+    assert live is not None
+    for _ in range(50):
+        if len(live.data) == 2:
+            break
+        await asyncio.sleep(0.01)
+    assert bytes(live.data[("web-01", "stdout")]) == b"parcial de web-01\n"
+    assert bytes(live.data[("web-02", "stdout")]) == b"parcial de web-02\n"
+    runner.block.set()
+    await mgr.wait(run["id"])
+    assert live.done and mgr.live.get(run["id"]) is None  # terminou: buffer descartado
+    assert mgr.get(env["op"], run["id"])["status"] == "succeeded"

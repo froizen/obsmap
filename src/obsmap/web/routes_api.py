@@ -19,7 +19,7 @@ from obsmap.security.sessions import COOKIE_NAME
 from obsmap.security.users import Role, User, UserError
 from obsmap.web.deps import Admin, Operator, Reader, StateDep, Viewer
 from obsmap.web.state import AppState
-from obsmap.web.stream import event_stream, health_view, visible_nodes
+from obsmap.web.stream import event_stream, health_view, live_stream, visible_nodes
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -273,6 +273,24 @@ def get_run(run_id: Name, state: StateDep, auth: Reader) -> dict[str, Any]:
         return state.manager.get(auth.user, run_id)
     except ExecError as exc:
         raise _http(exc) from None
+
+
+@router.get("/runs/{run_id}/live")
+def run_live(run_id: Name, request: Request, state: StateDep, auth: Reader) -> StreamingResponse:
+    """Saída da execução enquanto ela roda (SSE). Ver `live_stream` em web/stream.py."""
+    try:
+        view = state.manager.get(auth.user, run_id)
+    except ExecError as exc:
+        raise _http(exc) from None
+    if not view["output_visible"]:
+        raise HTTPException(403, "a saída desta execução é só para quem pode executá-la")
+    if not state.hub.can_open(auth.user.id):
+        raise HTTPException(429, "muitas conexões ao vivo abertas")
+    return StreamingResponse(
+        live_stream(state, state.hub, request.cookies.get(COOKIE_NAME), auth.user.id, run_id),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/runs/{run_id}/{verb}")

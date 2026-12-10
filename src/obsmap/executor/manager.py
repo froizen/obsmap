@@ -20,6 +20,7 @@ from obsmap.credentials import Credentials, KubernetesCredential
 from obsmap.db import Database
 from obsmap.executor.base import Runner, TargetResult
 from obsmap.executor.kube import KubeRunner
+from obsmap.executor.live import LiveOutput, current_sink
 from obsmap.inventory import Inventory, Node
 from obsmap.kubernetes import Workload
 from obsmap.security.users import Role, User, UserStore
@@ -120,6 +121,8 @@ class ExecutionManager:
         self.kube_runner = kube_runner or KubeRunner()
         self._global = asyncio.Semaphore(limits.global_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # saída das execuções em andamento, só em memória (GET /api/runs/{id}/live)
+        self.live = LiveOutput()
 
     # --- validação ------------------------------------------------------------
 
@@ -350,12 +353,24 @@ class ExecutionManager:
         return self.get(admin, run_id)
 
     def _start(self, run_id: str, requester: User, prep: Prepared) -> None:
+        self.live.start(run_id, prep.targets)
         task = asyncio.get_running_loop().create_task(self._execute(run_id, requester, prep))
         self._tasks[run_id] = task
         task.add_done_callback(lambda _t: self._tasks.pop(run_id, None))
 
     async def _execute(self, run_id: str, requester: User, prep: Prepared) -> None:
+        try:
+            await self._execute_inner(run_id, requester, prep)
+        finally:
+            self.live.finish(run_id)  # em qualquer saída: quem acompanha recebe o fim
+
+    async def _execute_inner(self, run_id: str, requester: User, prep: Prepared) -> None:
+        live = self.live.get(run_id)
+
         async def one(node: Node) -> TargetResult:
+            if live is not None:
+                # vale só nesta tarefa (cada alvo roda na sua, pelo gather)
+                current_sink.set(live.sink(node.name))
             cred = self.credentials.get(node.credential) if node.credential else None
             if cred is None:
                 return TargetResult(node.name, "error", error="credencial não configurada")
@@ -422,6 +437,7 @@ class ExecutionManager:
         )
         verify = prep.action.verify if status == "succeeded" else None
         self._finish(run_id, requester, status, results, verifying=verify is not None)
+        self.live.finish(run_id)  # resultado já no banco: a saída ao vivo acabou
         if verify is not None:
             await self._verify(run_id, requester, prep, verify.accept, verify.timeout_s)
 

@@ -18,6 +18,7 @@ import asyncssh
 from obsmap.credentials import SSHKeyCredential, WinRMCredential
 from obsmap.db import Database
 from obsmap.executor.base import CREDENTIAL_UNREADABLE, CappedBuffer, TargetResult
+from obsmap.executor.live import emit
 from obsmap.inventory import Node
 
 CONNECT_TIMEOUT_S = 10
@@ -212,7 +213,9 @@ class SSHRunner:
     async def _exec(
         conn: asyncssh.SSHClientConnection, command: str, max_output: int, result: ResultFn
     ) -> TargetResult:
-        out, err = CappedBuffer(max_output), CappedBuffer(max_output)
+        # cada pedaço aceito também vai para quem acompanha ao vivo (se houver)
+        out = CappedBuffer(max_output, lambda d: emit("stdout", d))
+        err = CappedBuffer(max_output, lambda d: emit("stderr", d))
         async with conn.create_process(command, encoding=None, stdin=asyncssh.DEVNULL) as proc:
 
             async def pump(stream: Any, buf: CappedBuffer) -> None:
