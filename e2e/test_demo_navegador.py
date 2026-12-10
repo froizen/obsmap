@@ -50,6 +50,9 @@ def test_alerta_runbook_e_volta_a_verde(page: Any) -> None:
     expect(dialog).to_be_hidden()
     # enquanto roda/verifica, o cartão ganha o anel (chega pelo stream, sem recarregar)
     expect(card).to_have_class(re.compile(r"\brun-(running|verifying)\b"), timeout=30_000)
+    # a saída chega no painel do nó enquanto roda (e fica lá, marcada, quando termina)
+    live = page.locator("#panel-runs .live-out")
+    expect(live).to_contain_text("node_exporter: rodando", timeout=60_000)
 
     # roda por SSH e o painel reconsulta o Prometheus até o nó normalizar
     run = page.locator("#panel-runs .node-run", has_text="Reiniciar node_exporter").first

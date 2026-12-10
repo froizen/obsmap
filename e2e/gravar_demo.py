@@ -250,6 +250,10 @@ def scenes(page: Any, operator_page: Any) -> None:
     )
     run = page.locator("#panel-runs .node-run", has_text="Reiniciar node_exporter").first
     expect(run).to_be_visible(timeout=30_000)
+    live = page.locator("#panel-runs .live-out")
+    expect(live).to_contain_text("node_exporter", timeout=60_000)
+    caption(page, "A saída chega ao vivo", "só para quem pode executar este runbook neste nó")
+    point(page, live, 3500)
     point(page, run, 0)
     expect(run.locator(".verif-ok")).to_be_visible(timeout=150_000)
     expect(web02).to_have_class(status_class("ok"), timeout=30_000)
