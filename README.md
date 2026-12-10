@@ -15,7 +15,21 @@ conecta em servidores de terceiros.
 ![Demonstração: web-02 cai, fica vermelho, o operador roda o runbook sugerido e o nó volta a verde](docs/img/obsmap-demo.gif)
 
 *Gravado sozinho pelo CI a partir da demo real (acelerado 3x): o coletor do web-02 para, o alerta
-dispara, o runbook roda por SSH e o painel confere no Prometheus que o nó voltou a verde.*
+dispara, o runbook roda por SSH com a saída ao vivo e o painel confere no Prometheus que o nó
+voltou a verde.*
+
+### Também no Kubernetes
+
+O mesmo fluxo vale para workloads de um cluster: o painel lê o kube-state-metrics que o
+Prometheus já coleta (nada instalado no cluster), o Deployment com problema fica amarelo, o
+alerta sugere o runbook e o **rollout restart** vai pela API do cluster, com o equivalente em
+kubectl na confirmação e na auditoria. Só três ações fixas (rollout restart, escalar, recriar
+pod), nos namespaces liberados no inventário; nada de `kubectl` livre.
+
+![Kubernetes: o checkout entra em CrashLoopBackOff, o alerta sugere o rollout restart e o workload volta a verde](docs/img/obsmap-k8s.gif)
+
+*Também gravado pelo CI, no modo local com as fontes falsas. Como ligar:
+[tutorial](docs/tutorial.md#kubernetes) e [segurança](docs/seguranca.md#kubernetes).*
 
 ## Por onde começar
 
