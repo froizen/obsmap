@@ -141,6 +141,16 @@ jobs:
             ffmpeg -loglevel error -y -i "$f" -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart "${f%.webm}.mp4"
           done
           ls -la
+      - name: GIF para o README (do workload amarelo ao verde, acelerado)
+        if: success()
+        working-directory: e2e/demo-video
+        run: |
+          # mesma receita do GIF principal (docs/img/obsmap-k8s.gif)
+          read start end < <(python3 -c 'import json; m=json.load(open("marcas-k8s.json")); print(max(0, m["incidente"]-1), m["verde"]+4)')
+          vf="setpts=PTS/3,fps=4,scale=880:-1:flags=lanczos,split[a][b]"
+          vf="$vf;[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none"
+          ffmpeg -loglevel error -y -ss "$start" -to "$end" -i obsmap-k8s.webm -vf "$vf" obsmap-k8s.gif
+          ls -la obsmap-k8s.gif
       - name: Auditoria íntegra depois da gravação
         run: obsmap verify-audit
       - name: Publica o vídeo
@@ -148,7 +158,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: obsmap-k8s-video
-          path: e2e/demo-video/*.mp4
+          path: |
+            e2e/demo-video/*.mp4
+            e2e/demo-video/*.gif
           if-no-files-found: ignore
           retention-days: 7
       - name: Logs em caso de falha

@@ -9,7 +9,7 @@ de verdade, por HTTPS e com token, à API falsa, e a volta ao verde vem da saúd
         python e2e/gravar_k8s.py
 
 Variáveis próprias:
-    OBSMAP_DEMO_OUT     pasta do vídeo (padrão: demo-video) -> obsmap-k8s.webm
+    OBSMAP_DEMO_OUT     pasta do vídeo (padrão: demo-video) -> obsmap-k8s.webm e marcas-k8s.json
     OBSMAP_DEMO_THEME   dark (padrão) ou light
     OBSMAP_FAKE_URL     Prometheus falso (padrão: http://127.0.0.1:9099)
 
@@ -19,6 +19,7 @@ na página com a CSP de produção.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -27,7 +28,20 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from gravar_demo import _T0, OUT, OVERLAY, SIZE, THEME, caption, click, login, point, wall_scene
+from gravar_demo import (
+    _T0,
+    MARKS,
+    OUT,
+    OVERLAY,
+    SIZE,
+    THEME,
+    caption,
+    click,
+    login,
+    mark,
+    point,
+    wall_scene,
+)
 from playwright.sync_api import expect, sync_playwright
 
 from conftest import URL
@@ -79,6 +93,7 @@ def scenes(page: Any) -> None:
     caption(page, "1 · Incidente", "um container do checkout entra em CrashLoopBackOff")
     page.wait_for_timeout(2500)
     fake("k8s/crash/loja/checkout")
+    mark("incidente")
     point(page, checkout, 0)
     expect(checkout).to_have_class(re.compile(r"\bnode-(warning|critical|down)\b"), timeout=30_000)
     caption(page, "checkout pede atenção", "reinícios do container e réplica fora do ar", 4000)
@@ -139,6 +154,7 @@ def scenes(page: Any) -> None:
     expect(checkout).to_have_class(re.compile(r"\bnode-ok\b"), timeout=90_000)
     expect(run.locator(".verif-ok")).to_be_visible(timeout=90_000)
     caption(page, "Voltou a verde", "verificado de novo na fonte, não só “o comando terminou”")
+    mark("verde")
     point(page, run.locator(".verif-ok"), 3500)
     point(page, checkout, 3000)
 
@@ -199,6 +215,8 @@ def main() -> int:
                 final = OUT / ("obsmap-k8s.webm" if ok else "obsmap-k8s-falhou.webm")
                 Path(video.path()).replace(final)
                 print(f"vídeo: {final}")
+                # o workflow recorta o GIF do README entre as marcas
+                (OUT / "marcas-k8s.json").write_text(json.dumps(MARKS), encoding="utf-8")
     return 0 if ok else 1
 
 
