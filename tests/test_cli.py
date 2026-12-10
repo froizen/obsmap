@@ -129,3 +129,21 @@ def test_check_config_runbooks_de_cluster(
     assert "cluster outro: credencial ssh não é do tipo kubernetes" in out
     assert "runbook so-app não pode rodar em nenhum cluster com credencial" in out
     assert "runbook restart não pode" not in out
+
+
+def test_check_config_confere_o_sso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = tmp_path / "oidc.secret"
+    secret.write_text("x")
+    monkeypatch.setenv("OBSMAP_OIDC_ISSUER", "https://idp.exemplo.com/realms/obsmap")
+    monkeypatch.setenv("OBSMAP_OIDC_CLIENT_ID", "obsmap")
+    monkeypatch.setenv("OBSMAP_OIDC_CLIENT_SECRET_FILE", str(secret))
+    monkeypatch.setenv("OBSMAP_SSO_MAPPINGS", str(EXAMPLES / "sso.yaml"))
+    assert cli.main(["check-config"]) == 0
+    assert "sso: https://idp.exemplo.com/realms/obsmap (3 grupo(s)" in capsys.readouterr().out
+    bad = tmp_path / "sso.yaml"
+    bad.write_text("mappings:\n  - {idp_group: x, role: operator, actions: [nao-existe]}\n")
+    monkeypatch.setenv("OBSMAP_SSO_MAPPINGS", str(bad))
+    assert cli.main(["check-config"]) == 1
+    assert "nao-existe" in capsys.readouterr().err

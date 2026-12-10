@@ -7,7 +7,7 @@ Cada requisito do projeto, onde está implementado e o que ainda é limitação 
 | 1 | Só alvos do inventário | `Inventory.get` busca por nome exato; a API recebe só nomes; endereço nunca vai ao navegador | `test_catalogs`, `test_manager`, `test_web` |
 | 2 | RBAC | Papéis `reader < operator < admin` + permissões por grupo e por ação (`*` = todos). Executar exige papel operador e permissão no grupo **e** na ação | `test_security::test_permissoes`, `test_manager` |
 | 3 | HTTPS / cookies | `HTTPSOnlyMiddleware` recusa HTTP fora de loopback; `OBSMAP_PUBLIC_URL` http não-local impede o boot; `serve` recusa escutar na rede sem TLS. Cookie `Secure; HttpOnly; SameSite=Strict`. HSTS em HTTPS. WinRM sempre `https://` | `test_config`, `test_web`, `test_cli` |
-| 4 | Sessões no servidor + MFA | Token aleatório no cookie; banco guarda só o SHA-256. Expira por ociosidade e por tempo absoluto. Logout apaga a linha. Desativar usuário ou mudar papel derruba as sessões. TOTP obrigatório para operador/admin; token rotacionado após o MFA. Contas criadas pela interface recebem **convite de uso único** (24 h, só o SHA-256 no banco, token no fragmento `#` da URL): a pessoa define a própria senha e cadastra o MFA pelo link, e sem ele não cadastra MFA só com a senha | `test_security`, `test_web`, `test_invites` |
+| 4 | Sessões no servidor + MFA | SSO opcional por OpenID Connect ([abaixo](#sso-openid-connect)), com as mesmas sessões no servidor. Token aleatório no cookie; banco guarda só o SHA-256. Expira por ociosidade e por tempo absoluto. Logout apaga a linha. Desativar usuário ou mudar papel derruba as sessões. TOTP obrigatório para operador/admin; token rotacionado após o MFA. Contas criadas pela interface recebem **convite de uso único** (24 h, só o SHA-256 no banco, token no fragmento `#` da URL): a pessoa define a própria senha e cadastra o MFA pelo link, e sem ele não cadastra MFA só com a senha | `test_security`, `test_web`, `test_invites`, `test_sso` |
 | 5 | Rate limit persistente | Tabela `login_failures` (SQLite), por usuário e por IP, janela deslizante. Vale também para códigos TOTP | `test_security`, `test_web` |
 | 6 | Sem senha de servidor no navegador | Credenciais em `credentials.yaml` no servidor, que aponta para arquivos de chave e de senha. Suporta certificado SSH (curta duração). Senha WinRM é lida na hora e não aparece em `repr` nem em log | `test_catalogs` |
 | 7 | Auditoria | JSONL com `prev`/`hash` (SHA-256 do JSON canônico), `fsync` a cada linha, arquivo 0600. Último elo também no banco: detecta truncamento. Mascaramento de segredos (chaves sensíveis + padrões em texto). A saída dos comandos não é gravada, só o hash e o tamanho. Paginação lê de trás para frente em blocos. Vários processos gravando (painel + CLI) não bifurcam a cadeia: trava de arquivo entre processos e releitura do último elo do disco a cada gravação | `test_audit`, `test_cli` |
@@ -163,6 +163,36 @@ Descobrir serve para **mostrar**. Para **agir**, o alvo continua precisando esta
   não atrasa execução nem login. Sem redirecionamento HTTP (não levaria o token a outro host).
 - Avisos repetidos (o mesmo login bloqueado, a mesma chave recusada) são agrupados por 15 min.
 
+## SSO (OpenID Connect)
+
+- **Fluxo.** Authorization code com PKCE S256. `state`, `nonce` e o verificador do PKCE ficam
+  no banco (só o hash do `state`), valem 10 minutos e uma vez só. A tentativa é ligada ao
+  navegador que a começou por um cookie próprio (`__Host-obsmap_sso`, `SameSite=Lax` porque o
+  retorno vem do site do provedor): um link de retorno que o atacante começou não loga a
+  vítima na conta dele (login CSRF). O cookie de sessão continua `Strict`; o retorno devolve
+  uma página que leva ao painel, para o cookie `Strict` valer na navegação seguinte.
+- **Token.** Só o servidor fala com o provedor (sem seguir redirecionamento, TLS verificado,
+  http só em localhost). Configuração pelo discovery, com o `issuer` igual ao configurado.
+  `id_token` conferido com as chaves do JWKS, **só algoritmos assimétricos** (nada de `none`
+  nem HS256 com o segredo do cliente), `iss`, `aud` (e `azp` com vários públicos), `exp`/`iat`
+  com 60 s de folga e o `nonce`. O userinfo só completa claims se o `sub` for o mesmo. Nenhum
+  token do provedor é guardado nem vai para a auditoria.
+- **Identidade.** A conta do painel é ligada a `issuer + sub`, nunca ao nome. Se o nome já
+  existe numa conta local, o login é recusado (seria tomar a conta de alguém). A conta do SSO
+  não tem senha utilizável e não entra pelo formulário de senha.
+- **Autorização.** Nega por padrão: sem grupo no `sso.yaml`, não entra, e quem já tinha conta
+  tem as sessões derrubadas. Com vários grupos, vale o maior papel e a união das permissões.
+  Tudo é recalculado a cada login; mudou o papel, as sessões antigas caem. Papel e permissões
+  não são editáveis na interface (viriam desfeitos no próximo login). A conta tela (TV) não
+  entra por SSO.
+- **MFA.** `totp` (padrão): operador e admin confirmam o TOTP do painel depois do SSO. `idp`:
+  o token precisa provar o segundo fator (`amr` ou `acr` da lista); sem prova, recusa.
+- **Senha só para emergência.** `OBSMAP_LOCAL_LOGIN=admin-only` deixa o login com senha só
+  para admin e conta tela; a resposta para as outras contas é a mesma de senha errada.
+- **Rate limit e auditoria.** Cada retorno recusado conta no rate limit persistente, por IP.
+  Auditoria: `auth.login` com `method: oidc`, `iss` e `sub`; `auth.sso_ok` quando ainda falta
+  o TOTP; `auth.sso_denied` com o motivo; `admin.sso_mfa_reset`.
+
 ## Papel tela (TV do NOC)
 
 Uma TV na sala de operação precisa ficar logada por dias, sem ninguém digitando senha e
@@ -305,6 +335,14 @@ com 0600 desde a criação.
 
 ## Limitações conhecidas (para resolver depois)
 
+- **SSO, sessões abertas**: desativar a pessoa no provedor não derruba a sessão já aberta no
+  painel; ela vale até expirar (30 min parada, 12 h no máximo) ou até o próximo login, que
+  confere os grupos de novo. Para cortar na hora, desative a conta na aba Usuários. O logout
+  é só do painel (a sessão no provedor continua).
+- **SSO, nome de usuário**: o nome no painel é fixado no primeiro login. Se mudar no provedor,
+  a conta (ligada ao `sub`) continua com o nome antigo.
+- **SSO, autenticação do cliente**: só `client_secret_basic` (segredo em arquivo). Ainda não
+  há `private_key_jwt` nem logout pelo provedor (back-channel).
 - **Bootstrap pelo terminal**: contas criadas com `obsmap create-user` (o primeiro admin, por
   exemplo) ainda cadastram o MFA no primeiro login com senha, porque quem roda o comando já
   tem acesso ao servidor. Para tirar essa janela, gere o link com `obsmap invite NOME`. Contas

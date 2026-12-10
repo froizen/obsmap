@@ -322,6 +322,31 @@ Procure por `obsmap_datasource_query_duration_seconds_count`, que mostra uma sé
   use `Remove-Item Env:OBSMAP_HEALTH_INTERVAL`.
 - **Outro arquivo de configuração:** `obsmap --env-file caminho\outro.env serve`.
 
+### A13. Login por SSO (provedor falso)
+
+Para ver o login único (OpenID Connect) sem instalar Keycloak nem mexer no Entra ID, há um
+provedor de identidade **falso** em `tools/fake_oidc.py`. Ele não pede senha: só pergunta
+quem está entrando e se a pessoa passou por um segundo fator.
+
+1. Num **terceiro terminal**, na raiz: `python tools/fake_oidc.py` (precisa do Python do
+   obsmap, o da `.venv`). Ele fica em `http://127.0.0.1:9096`.
+2. No `obsmap.env`, descomente o bloco **SSO** (as linhas `OBSMAP_OIDC_...` e
+   `OBSMAP_SSO_MAPPINGS`) e reinicie o `obsmap serve`.
+3. Abra **`http://localhost:8000`** (o endereço do `OBSMAP_PUBLIC_URL`; por `127.0.0.1` o
+   retorno do provedor cai em outro endereço e o login é recusado). A tela de login ganha o
+   botão **Entrar com Provedor falso**.
+
+| Pessoa no provedor | Grupo | O que acontece (`examples/sso.yaml`) |
+|---|---|---|
+| Ana Leitora | `noc` | entra como **leitora** dos grupos `web` e `app` |
+| Bruno Operador | `sre` | entra como **operador** do grupo `web`; cadastra o TOTP do painel |
+| Carla Admin | `infra-admins` | entra como **admin** |
+| Diego Financeiro | `financeiro` | **não entra**: nenhum grupo dele está no `sso.yaml` |
+
+Na aba **Usuários**, as contas do SSO aparecem marcadas: papel e permissões vêm do
+`sso.yaml` (não dá para editar ali) e são recalculados a cada login. Dá para desativar,
+derrubar sessões e resetar o MFA.
+
 ---
 
 ## B. Demo com Docker Compose
@@ -755,6 +780,76 @@ O que o servidor confere em cada pedido:
 
 `obsmap check-config` mostra para qual API cada cluster aponta e avisa de runbook que não tem
 cluster onde rodar.
+
+### SSO (Keycloak, Entra ID)
+
+O painel entra por **OpenID Connect** (authorization code + PKCE) com qualquer provedor que
+siga o padrão. Quem entra e com que papel fica no **`sso.yaml`** (exemplo comentado em
+`examples/sso.yaml`): cada grupo do provedor vira um papel e uma lista de grupos de servidores
+e runbooks. Quem não está em nenhum grupo da lista **não entra**.
+
+```
+OBSMAP_PUBLIC_URL=https://obsmap.exemplo.com
+OBSMAP_OIDC_ISSUER=https://...                  # ver abaixo, por provedor
+OBSMAP_OIDC_CLIENT_ID=obsmap
+OBSMAP_OIDC_CLIENT_SECRET_FILE=/etc/obsmap/oidc.secret   # o segredo fica num arquivo 0600
+OBSMAP_SSO_MAPPINGS=/etc/obsmap/sso.yaml
+OBSMAP_OIDC_NAME=Keycloak                       # texto do botão "Entrar com ..."
+```
+
+No provedor, cadastre o endereço de retorno
+**`https://obsmap.exemplo.com/api/auth/sso/callback`** (ou defina outro em
+`OBSMAP_OIDC_REDIRECT_URL`). `obsmap check-config` e o boot conferem o `sso.yaml` contra o
+inventário e o catálogo: grupo de servidores ou runbook inexistente impede a subida.
+
+**MFA.** Por padrão (`OBSMAP_OIDC_MFA=totp`), operador e admin confirmam o **TOTP do painel**
+depois do SSO (no primeiro login, cadastram). Funciona com qualquer provedor. Com
+`OBSMAP_OIDC_MFA=idp`, o painel confia no MFA do provedor, **desde que o token prove**: a claim
+`amr` precisa ter um destes valores (`OBSMAP_OIDC_MFA_AMR`, padrão
+`mfa,otp,hwk,swk,sc,fpt,face,iris,pop`) ou a `acr` precisa ser uma de `OBSMAP_OIDC_MFA_ACR`.
+Sem a prova, o login é recusado. Antes de trocar para `idp`, confira num login de teste se o
+seu provedor manda `amr`/`acr` no id_token.
+
+**Só admin com senha.** `OBSMAP_LOCAL_LOGIN=admin-only` faz o login com senha valer só para
+admin (acesso de emergência, se o provedor cair) e para a conta tela (TV). As outras pessoas
+entram só pelo SSO.
+
+#### Keycloak
+
+1. No realm, **Clients > Create client**: OpenID Connect, Client ID `obsmap`, **Client
+   authentication** ligado, só **Standard flow**.
+2. **Valid redirect URIs**: `https://obsmap.exemplo.com/api/auth/sso/callback`. Em
+   **Advanced**, *Proof Key for Code Exchange Code Challenge Method* = `S256`.
+3. Aba **Credentials**: copie o segredo para o arquivo de `OBSMAP_OIDC_CLIENT_SECRET_FILE`.
+4. Grupos no token: **Client scopes > obsmap-dedicated > Add mapper > Group Membership**,
+   *Token Claim Name* `groups`, *Add to ID token* ligado. Com *Full group path* ligado, o grupo
+   chega como `/sre` (use assim no `sso.yaml`); desligado, como `sre`.
+5. `OBSMAP_OIDC_ISSUER=https://keycloak.exemplo.com/realms/NOME-DO-REALM`.
+
+O nome de usuário vem de `preferred_username` (o username do Keycloak).
+
+#### Microsoft Entra ID
+
+1. **App registrations > New registration**, plataforma **Web**, redirect URI
+   `https://obsmap.exemplo.com/api/auth/sso/callback`.
+2. **Certificates & secrets > New client secret**: o valor vai para o arquivo do segredo
+   (anote a validade: quando vencer, o login por SSO para).
+3. **Token configuration > Add groups claim**: *Security groups* (ou, melhor, *Groups assigned
+   to the application*), no **ID** token. O Entra manda o **ID (GUID)** do grupo: é ele que vai
+   em `idp_group` no `sso.yaml`. Quem está em muitos grupos (mais de 200) recebe o token
+   **sem** a lista; o painel trata como "sem grupo" e recusa. "Groups assigned to the
+   application" evita isso.
+4. `OBSMAP_OIDC_ISSUER=https://login.microsoftonline.com/ID-DO-TENANT/v2.0` e
+   `OBSMAP_OIDC_CLIENT_ID` = *Application (client) ID*.
+
+O nome de usuário vem de `preferred_username` (o UPN): `ana.silva@exemplo.com` vira
+`ana.silva` no painel.
+
+#### Outras variáveis
+
+`OBSMAP_OIDC_SCOPES` (padrão `openid profile email`), `OBSMAP_OIDC_USERNAME_CLAIM`
+(`preferred_username`), `OBSMAP_OIDC_GROUPS_CLAIM` (`groups`) e `OBSMAP_OIDC_TIMEOUT` (10 s).
+Se o provedor não põe os grupos no id_token, o painel busca no userinfo.
 
 ### Notificações (Telegram e webhook)
 

@@ -1,0 +1,28 @@
+# Quem entra pelo SSO e com que papel (OBSMAP_SSO_MAPPINGS).
+#
+# Cada item liga um grupo do provedor de identidade (claim "groups" do token; ver
+# OBSMAP_OIDC_GROUPS_CLAIM) a um papel do painel e às permissões dele. Quem não está em
+# nenhum grupo daqui NÃO entra. Quem está em vários fica com o maior papel e a soma das
+# permissões. Papel e permissões são recalculados a cada login: tirar a pessoa do grupo no
+# provedor tira o acesso no próximo login (e derruba as sessões abertas dela nesse momento).
+#
+# groups: grupos de servidores do inventário ("*" = todos, inclusive os futuros)
+# actions: runbooks do actions.yaml que o operador pode rodar ("*" = todos)
+# A conta tela (TV) não entra por SSO: continua local, com senha.
+#
+# Os nomes abaixo são os do provedor FALSO (tools/fake_oidc.py). No Keycloak, o grupo
+# costuma vir como "/sre" (com a barra); no Entra ID, como o id (GUID) do grupo.
+mappings:
+  - idp_group: noc
+    role: reader
+    groups: [web, app]
+
+  - idp_group: sre
+    role: operator
+    groups: [web]
+    actions: [service-status, service-restart, journal-tail]
+
+  - idp_group: infra-admins
+    role: admin
+    groups: ["*"]
+    actions: ["*"]

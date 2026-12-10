@@ -22,6 +22,7 @@ from obsmap.envfile import load as load_env_file
 from obsmap.inventory import Inventory, load_inventory
 from obsmap.security.passwords import WeakPasswordError
 from obsmap.security.sessions import SessionStore
+from obsmap.security.sso import SsoError, load_mappings
 from obsmap.security.users import Role, UserError, UserStore
 
 
@@ -285,6 +286,23 @@ def cmd_check_notify(_args: argparse.Namespace) -> int:
     return asyncio.run(_check_notify(load_settings()))
 
 
+def _check_sso(settings: Settings, inv: Inventory, actions: set[str] | None = None) -> None:
+    """sso.yaml contra o inventário (e o catálogo, quando ele é carregado)."""
+    assert settings.sso.mappings_path is not None
+    try:
+        mappings = load_mappings(settings.sso.mappings_path)
+        mappings.check(set(inv.groups), actions)
+    except SsoError as exc:
+        raise ConfigError(f"sso: {exc}") from exc
+    if actions is None:
+        admin_only = settings.local_login == "admin-only"
+        login = "só senha de admin e tela" if admin_only else "senha também"
+        print(
+            f"sso: {settings.sso.issuer} ({len(mappings.mappings)} grupo(s) no sso.yaml, "
+            f"MFA {settings.sso.mfa}, {login})"
+        )
+
+
 def cmd_check_config(_args: argparse.Namespace) -> int:
     settings = load_settings()
     inv = load_inventory(settings.inventory_path)
@@ -295,11 +313,15 @@ def cmd_check_config(_args: argparse.Namespace) -> int:
         print("aviso: clusters Kubernetes precisam do Prometheus (OBSMAP_PROMETHEUS_URL)")
     print(f"fonte de dados: {' + '.join(_describe_sources(settings)) or 'nenhuma'}")
     print(f"notificações: {_describe_notify(settings)}")
+    if settings.sso.enabled:
+        _check_sso(settings, inv)
     if settings.read_only:
         # nem abre runbooks e credenciais: no piloto, esses arquivos podem nem existir
         print("modo só leitura: execução desligada (runbooks e credenciais não são carregados)")
         return 0
     cat = load_catalog(settings.actions_path)
+    if settings.sso.enabled:
+        _check_sso(settings, inv, {a.id for a in cat.actions})
     creds = load_credentials(settings.credentials_path)
     used = {n.credential for n in inv.nodes if n.credential is not None}
     used |= {c.credential for c in inv.clusters if c.credential is not None}

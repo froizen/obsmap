@@ -6,6 +6,19 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+### SSO (OpenID Connect)
+- Login único com qualquer provedor OIDC (Keycloak, Entra ID...): authorization code com PKCE
+  S256, `state`/`nonce` no servidor, uso único, ligados ao navegador. `id_token` conferido com
+  o JWKS, só algoritmos assimétricos. Nenhum token do provedor é guardado.
+- `sso.yaml` (`OBSMAP_SSO_MAPPINGS`): grupos do provedor viram papel, grupos de servidores e
+  runbooks. Nega por padrão, recalcula a cada login, valida contra o inventário no boot.
+- MFA: `OBSMAP_OIDC_MFA=totp` (padrão, TOTP do painel depois do SSO) ou `idp` (confia no MFA
+  do provedor se o token provar por `amr`/`acr`).
+- `OBSMAP_LOCAL_LOGIN=admin-only`: com SSO, senha só para admin (emergência) e conta tela.
+- Tela de login com "Entrar com ...", aba Usuários com as contas SSO marcadas e "Resetar MFA".
+- Provedor OIDC falso para testar localmente (`tools/fake_oidc.py`) e `examples/sso.yaml`.
+- Dependência nova: PyJWT (com `cryptography`, que já vinha).
+
 ## [0.8.0] - 2026-12-10
 
 Saída ao vivo: enquanto o runbook roda por SSH, a saída chega ao painel do nó e ao detalhe

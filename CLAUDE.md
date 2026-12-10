@@ -71,7 +71,10 @@ pelo kube-state-metrics e ações fixas pela API (rollout restart, escalar, recr
 
 Depois: saída ao vivo das execuções SSH (SSE, só para quem vê a saída).
 
-Próxima: escolher no roadmap do README (Kubernetes além disso, SSO, descobertos no Zabbix e
+Depois: SSO por OpenID Connect (PKCE, papel pelo `sso.yaml`, MFA `totp` ou `idp`,
+`OBSMAP_LOCAL_LOGIN=admin-only`).
+
+Próxima: escolher no roadmap do README (Kubernetes além disso, descobertos no Zabbix e
 em namespaces Kubernetes, saída ao vivo no WinRM).
 
 ## Critério de sucesso

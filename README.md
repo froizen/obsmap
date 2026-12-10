@@ -95,7 +95,7 @@ nesse tipo de ferramenta são previsíveis, e cada um tem uma resposta no códig
 | O navegador manda IP ou host | O inventário é uma allowlist. O navegador manda só o *nome* do nó; endereço e credencial nunca saem do servidor |
 | Senha de servidor digitada no navegador | Credenciais ficam no servidor (chave SSH ou certificado de curta duração). WinRM só por HTTPS |
 | Sessão em cookie assinado, sem estado | Sessão no servidor (só o SHA-256 do token no banco). Logout, desativação e troca de papel invalidam de verdade |
-| Admin define a senha das pessoas | Convite de uso único (24 h): a pessoa define a própria senha e cadastra o MFA. TOTP obrigatório para operador e admin |
+| Admin define a senha das pessoas | Convite de uso único (24 h): a pessoa define a própria senha e cadastra o MFA. TOTP obrigatório para operador e admin. Ou SSO (OpenID Connect, com PKCE), com papel vindo dos grupos do provedor e negado por padrão |
 | Confirmação de "comando perigoso" só no frontend | Política de risco no servidor. Risco alto exige aprovação de **outra pessoa**, inclusive para o admin |
 | Log de auditoria editável e com segredos | Auditoria append-only com hash encadeado, arquivo 0600, segredos mascarados, saída dos comandos guardada só como hash. `obsmap verify-audit` detecta adulteração e truncamento |
 | Throttle de login em memória | Rate limit persistente em SQLite, por usuário e por IP (vale para TOTP e convites) |
@@ -140,7 +140,6 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
 - **Kubernetes, mais:** Jobs e CronJobs no mapa, desfazer rollout (`rollout undo`) e logs do
   pod no painel.
 - **Saída ao vivo no WinRM** (hoje a execução Windows mostra a saída no fim) e runbooks Ansible.
-- **SSO** (OIDC) além de usuário local com MFA.
 - **Descobertos, não gerenciados, além do Prometheus:** hosts do Zabbix e namespaces
   Kubernetes fora do inventário.
 
@@ -274,6 +273,12 @@ o arquivo. Exemplo comentado: `examples/obsmap.env.local`.
 | `OBSMAP_MAX_TARGETS`, `OBSMAP_GLOBAL_CONCURRENCY`, `OBSMAP_USER_CONCURRENCY` | 10, 8, 2 | limites de execução |
 | `OBSMAP_MAX_OUTPUT_BYTES`, `OBSMAP_DEFAULT_TIMEOUT`, `OBSMAP_MAX_TIMEOUT` | 65536, 60, 600 | limites de execução |
 | `OBSMAP_SESSION_IDLE_MINUTES`, `OBSMAP_SESSION_ABSOLUTE_HOURS` | 30, 12 | sessões |
+| `OBSMAP_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET_FILE` | vazio (SSO desligado) | login por SSO, OpenID Connect ([Keycloak, Entra ID](docs/tutorial.md#sso-keycloak-entra-id)) |
+| `OBSMAP_SSO_MAPPINGS` | - | `sso.yaml`: grupos do provedor -> papel e permissões (obrigatório com SSO) |
+| `OBSMAP_OIDC_NAME` / `_REDIRECT_URL` / `_SCOPES` | `SSO` / `$OBSMAP_PUBLIC_URL/api/auth/sso/callback` / `openid profile email` | botão, retorno e escopos |
+| `OBSMAP_OIDC_USERNAME_CLAIM` / `_GROUPS_CLAIM` / `_TIMEOUT` | `preferred_username` / `groups` / `10` | claims do token |
+| `OBSMAP_OIDC_MFA` / `_MFA_AMR` / `_MFA_ACR` | `totp` / `mfa,otp,hwk,...` / - | `totp`: TOTP do painel depois do SSO; `idp`: confia no MFA do provedor se o token provar |
+| `OBSMAP_LOCAL_LOGIN` | `all` | `admin-only`: com SSO, senha só para admin e conta tela |
 | `OBSMAP_DISPLAY_IDLE_HOURS`, `OBSMAP_DISPLAY_SESSION_DAYS` | 72, 30 | sessão da conta tela (TV do NOC) |
 
 ## Desenvolvimento
