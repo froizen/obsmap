@@ -61,7 +61,8 @@ jobs:
           output-format: table
 
   demo:
-    runs-on: ubuntu-latest
+    # 24.04 fixo: no 26.04 o `playwright install --with-deps` pede fonts-freefont-ttf, que não existe.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: docker compose config

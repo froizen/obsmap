@@ -17,7 +17,8 @@ permissions:
 
 jobs:
   gravar:
-    runs-on: ubuntu-latest
+    # 24.04 fixo: no 26.04 o `playwright install --with-deps` pede fonts-freefont-ttf, que não existe.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +101,8 @@ jobs:
   # Segundo vídeo: Kubernetes, sem Docker. Modo local do tutorial no runner: fontes falsas
   # (Prometheus com kube-state-metrics e API Kubernetes em HTTPS) e `obsmap serve`.
   gravar-k8s:
-    runs-on: ubuntu-latest
+    # 24.04 fixo: no 26.04 o `playwright install --with-deps` pede fonts-freefont-ttf, que não existe.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
