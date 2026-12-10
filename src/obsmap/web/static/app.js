@@ -706,6 +706,10 @@ function miniBar(label, value) {
 
 function selectNode(name) {
   state.selected = state.selected === name ? null : name;
+  if (panelLive && panelLive.only !== state.selected) {
+    panelLive.close(); // outro nó (ou painel fechado): a saída ao vivo do anterior acaba
+    panelLive = null;
+  }
   if (isWorkload(state.selected)) {
     wlDetail.data = null;
     loadWorkloadDetail(state.selected);
@@ -2057,10 +2061,103 @@ async function submitRun(node, action, params) {
   }
 }
 
+// ---------- saída ao vivo ----------
+// Enquanto a execução roda, a saída chega por /api/runs/{id}/live (SSE), em pedaços. Só para
+// quem pode ver a saída (o servidor confere). SSH manda em partes; WinRM só no fim; runbook de
+// cluster não tem saída de comando.
+
+function liveCapable(target) {
+  if (isWorkload(target)) return false;
+  const node = state.inventory.nodes.find((n) => n.name === target);
+  return Boolean(node) && node.os !== "windows";
+}
+
+function liveView(runId, { only = null, onDone = null } = {}) {
+  const badge = el("span", { class: "live-badge" }, el("span", { class: "dot" }), "ao vivo");
+  const body = el("div", { class: "live-body" });
+  const empty = el("p", { class: "muted live-empty" }, "Aguardando a primeira saída…");
+  const root = el("div", { class: "live-out" }, el("div", { class: "live-head" }, badge), empty, body);
+  const blocks = new Map(); // "alvo|stream" -> <pre>
+  let finished = false;
+  const es = new EventSource(`/api/runs/${encodeURIComponent(runId)}/live`);
+  const pre = (target, stream) => {
+    const key = `${target}|${stream}`;
+    let p = blocks.get(key);
+    if (!p) {
+      p = el("pre", { class: stream === "stderr" ? "stderr" : "" });
+      // vários alvos: um título por alvo (no painel do nó, só o próprio nó aparece)
+      if (!only && ![...blocks.keys()].some((k) => k.startsWith(`${target}|`))) body.append(el("h4", { class: "live-target" }, targetText(target)));
+      blocks.set(key, p);
+      body.append(p);
+    }
+    return p;
+  };
+  const finish = (text) => {
+    if (finished) return;
+    finished = true;
+    es.close();
+    badge.classList.add("off");
+    badge.lastChild.textContent = text;
+    if (!blocks.size) empty.textContent = "Sem saída.";
+  };
+  // cada conexão (inclusive a reconexão automática) manda tudo desde o começo
+  es.addEventListener("open", () => {
+    blocks.clear();
+    body.replaceChildren();
+  });
+  es.addEventListener("output", (ev) => {
+    let pieces;
+    try {
+      pieces = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    for (const p of pieces) {
+      if (only && p.target !== only) continue;
+      const box = pre(p.target, p.stream);
+      const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+      box.append(p.text);
+      if (atEnd) box.scrollTop = box.scrollHeight; // segue o fim, a menos que a pessoa tenha subido
+    }
+    empty.hidden = blocks.size > 0;
+  });
+  es.addEventListener("done", () => {
+    finish("terminou");
+    if (onDone) onDone();
+  });
+  es.addEventListener("expired", () => {
+    finish("sessão encerrada");
+    handleExpired();
+  });
+  es.addEventListener("error", () => {
+    if (es.readyState === EventSource.CLOSED) finish("sem conexão");
+  });
+  return { runId, only, root, close: () => finish("fechado"), get finished() { return finished; } };
+}
+
+// No painel do nó: a execução em andamento mostra a saída logo abaixo da lista. Quando ela
+// termina, a saída fica ali ("terminou") até outra execução no nó ou a troca de nó; o
+// resultado completo está no detalhe da execução.
+let panelLive = null;
+
+function panelLiveFor(node, runs) {
+  const mine = panelLive && panelLive.only === node.name ? panelLive : null;
+  const r = runs.find((x) => x.status === "running" && x.output_visible);
+  if (r && liveCapable(node.name)) {
+    if (mine && mine.runId === r.id) return mine.root;
+    panelLive?.close();
+    panelLive = liveView(r.id, { only: node.name });
+    return panelLive.root;
+  }
+  return mine ? mine.root : null;
+}
+
 function renderNodeRuns(node) {
   const box = $("#panel-runs");
   const runs = state.runs.filter((r) => r.targets.includes(node.name)).slice(0, 3);
-  if (!runs.length) return box.replaceChildren();
+  if (!runs.length) {
+    return box.replaceChildren();
+  }
   box.replaceChildren(
     el("h3", { class: "subhead" }, node.wl ? "Execuções recentes neste workload" : "Execuções recentes neste nó"),
     el(
@@ -2075,6 +2172,7 @@ function renderNodeRuns(node) {
         ),
       ),
     ),
+    panelLiveFor(node, runs),
   );
 }
 
@@ -2325,6 +2423,9 @@ async function loadRuns() {
   }
   const phasesBefore = activePhases();
   state.runs = runs;
+  // detalhe aberto numa execução que mudou (ex.: verificação concluída): mostra o novo estado
+  const shown = dlgRun && $("#dlg-run").open ? runs.find((r) => r.id === dlgRun.id) : null;
+  if (shown && shown.status !== dlgRun.status && !dlgLive) openRun(shown.id).catch(() => {});
   notifyVerifications(runs);
   // runbook começou ou terminou num nó: o cartão ganha (ou perde) o anel
   if (activePhases() !== phasesBefore && !$("#view-main").hidden) renderMap({ animate: true });
@@ -2370,8 +2471,14 @@ async function loadRuns() {
   badge.title = `${waitingMe} execução(ões) aguardando sua aprovação`;
 }
 
+let dlgLive = null;
+let dlgRun = null; // {id, status} da execução no diálogo de detalhe
+
 async function openRun(id) {
   const run = await api(`/api/runs/${encodeURIComponent(id)}`);
+  dlgRun = { id: run.id, status: run.status };
+  dlgLive?.close();
+  dlgLive = null;
   $("#dlg-title").replaceChildren(`${actionTitle(run.action)} `, runStatus(run.status));
   const parts = [
     el(
@@ -2435,7 +2542,13 @@ async function openRun(id) {
       ),
     );
   }
-  if (!run.results.length) parts.push(el("p", { class: "muted" }, "Ainda sem resultados."));
+  if (run.status === "running" && run.output_visible && run.targets.some(liveCapable)) {
+    // ao terminar, o diálogo relê a execução e mostra o resultado gravado
+    dlgLive = liveView(run.id, { onDone: () => $("#dlg-run").open && openRun(run.id) });
+    parts.push(dlgLive.root);
+    const later = run.targets.filter((t) => !liveCapable(t));
+    if (later.length) parts.push(el("p", { class: "muted" }, `Sem saída ao vivo em ${later.map(targetText).join(", ")} (Windows ou cluster): o resultado aparece no fim.`));
+  } else if (!run.results.length) parts.push(el("p", { class: "muted" }, "Ainda sem resultados."));
   if (run.status === "verifying") {
     parts.push(el("p", { class: "risk risk-low" }, icon("clock"), el("span", {}, "Comandos concluídos. Conferindo na fonte de dados se o nó normalizou...")));
   }
@@ -2455,10 +2568,14 @@ async function openRun(id) {
     );
   }
   $("#dlg-body").replaceChildren(...parts);
-  $("#dlg-run").showModal();
+  if (!$("#dlg-run").open) $("#dlg-run").showModal();
 }
 
 $("#dlg-close").addEventListener("click", () => $("#dlg-run").close());
+$("#dlg-run").addEventListener("close", () => {
+  dlgLive?.close();
+  dlgLive = null;
+});
 $("#dlg-run").addEventListener("click", (ev) => {
   if (ev.target === ev.currentTarget) ev.currentTarget.close(); // clique fora fecha
 });
