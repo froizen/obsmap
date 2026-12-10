@@ -6,6 +6,13 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+SSO: login único por OpenID Connect com qualquer provedor (Keycloak, Entra ID...). O papel de
+cada pessoa vem dos grupos do provedor, pelo `sso.yaml`, negado por padrão. O MFA pode ser o
+TOTP do painel ou o do provedor, desde que o token prove. Contas locais continuam valendo, ou
+só para admin e TV.
+
 ### SSO (OpenID Connect)
 - Login único com qualquer provedor OIDC (Keycloak, Entra ID...): authorization code com PKCE
   S256, `state`/`nonce` no servidor, uso único, ligados ao navegador. `id_token` conferido com
@@ -317,6 +324,7 @@ auditado.
   banco pode reescrever os dois; falta exportar o último elo para fora do servidor.
 - Lista completa em [docs/seguranca.md](https://github.com/froizen/obsmap/blob/main/docs/seguranca.md#limitações-conhecidas-para-resolver-depois).
 
+[0.9.0]: https://github.com/froizen/obsmap/releases/tag/v0.9.0
 [0.8.0]: https://github.com/froizen/obsmap/releases/tag/v0.8.0
 [0.7.0]: https://github.com/froizen/obsmap/releases/tag/v0.7.0
 [0.6.0]: https://github.com/froizen/obsmap/releases/tag/v0.6.0
