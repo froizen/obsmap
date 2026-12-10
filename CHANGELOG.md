@@ -6,6 +6,15 @@ entre versões menores, e ficam marcadas aqui.
 
 ## [Unreleased]
 
+### Saída ao vivo no WinRM
+- Runbooks em Windows também mostram a saída ao vivo no painel do nó e no detalhe da
+  execução, com as mesmas regras do SSH (só quem vê a saída, mesmo teto, nada gravado a mais).
+  A saída chega a cada ciclo de leitura do WinRM: na hora, quando há saída, ou em até 5 s.
+- Erros do PowerShell (stderr em CLIXML) aparecem como texto, já durante a execução.
+- Prazo, limite de saída e cancelamento agora encerram o comando no Windows e fecham o shell.
+  Antes, o comando seguia até o fim e o resultado era descartado.
+- Limite de saída no WinRM interrompe a execução (status `truncated`), como no SSH.
+
 ## [0.9.0] - 2026-12-10
 
 SSO: login único por OpenID Connect com qualquer provedor (Keycloak, Entra ID...). O papel de

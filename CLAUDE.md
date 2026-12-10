@@ -74,8 +74,11 @@ Depois: saída ao vivo das execuções SSH (SSE, só para quem vê a saída).
 Depois: SSO por OpenID Connect (PKCE, papel pelo `sso.yaml`, MFA `totp` ou `idp`,
 `OBSMAP_LOCAL_LOGIN=admin-only`).
 
+Depois: saída ao vivo no WinRM (ciclos de Receive, stderr CLIXML em texto, cancelar encerra
+o comando no Windows).
+
 Próxima: escolher no roadmap do README (Kubernetes além disso, descobertos no Zabbix e
-em namespaces Kubernetes, saída ao vivo no WinRM).
+em namespaces Kubernetes, runbooks Ansible).
 
 ## Critério de sucesso
 

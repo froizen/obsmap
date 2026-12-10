@@ -2089,13 +2089,13 @@ async function submitRun(node, action, params) {
 
 // ---------- saída ao vivo ----------
 // Enquanto a execução roda, a saída chega por /api/runs/{id}/live (SSE), em pedaços. Só para
-// quem pode ver a saída (o servidor confere). SSH manda em partes; WinRM só no fim; runbook de
-// cluster não tem saída de comando.
+// quem pode ver a saída (o servidor confere). SSH e WinRM mandam em partes (no WinRM, a cada
+// ciclo de leitura, até 5 s); runbook de cluster não tem saída de comando.
 
 function liveCapable(target) {
   if (isWorkload(target)) return false;
   const node = state.inventory.nodes.find((n) => n.name === target);
-  return Boolean(node) && node.os !== "windows";
+  return Boolean(node);
 }
 
 function liveView(runId, { only = null, onDone = null } = {}) {
@@ -2573,7 +2573,7 @@ async function openRun(id) {
     dlgLive = liveView(run.id, { onDone: () => $("#dlg-run").open && openRun(run.id) });
     parts.push(dlgLive.root);
     const later = run.targets.filter((t) => !liveCapable(t));
-    if (later.length) parts.push(el("p", { class: "muted" }, `Sem saída ao vivo em ${later.map(targetText).join(", ")} (Windows ou cluster): o resultado aparece no fim.`));
+    if (later.length) parts.push(el("p", { class: "muted" }, `Sem saída ao vivo em ${later.map(targetText).join(", ")} (cluster): o resultado aparece no fim.`));
   } else if (!run.results.length) parts.push(el("p", { class: "muted" }, "Ainda sem resultados."));
   if (run.status === "verifying") {
     parts.push(el("p", { class: "risk risk-low" }, icon("clock"), el("span", {}, "Comandos concluídos. Conferindo na fonte de dados se o nó normalizou...")));

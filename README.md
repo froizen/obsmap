@@ -139,7 +139,7 @@ Os 12 requisitos, onde cada um está no código e qual teste cobre: [docs/segura
 
 - **Kubernetes, mais:** Jobs e CronJobs no mapa, desfazer rollout (`rollout undo`) e logs do
   pod no painel.
-- **Saída ao vivo no WinRM** (hoje a execução Windows mostra a saída no fim) e runbooks Ansible.
+- **Runbooks Ansible.**
 - **Descobertos, não gerenciados, além do Prometheus:** hosts do Zabbix e namespaces
   Kubernetes fora do inventário.
 

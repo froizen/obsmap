@@ -349,8 +349,10 @@ com 0600 desde a criação.
   criadas pela interface já nascem só com convite.
 - **Permissões no Windows**: `chmod 0600` só tem efeito real em POSIX. No Windows quem protege
   é a ACL do diretório de dados. O container (Linux) aplica 0600 de verdade.
-- **Cancelamento WinRM**: pywinrm é síncrono. Cancelar marca a execução como cancelada, mas a
-  chamada termina sozinha pelo `operation_timeout_sec`.
+- **Cancelamento WinRM**: pywinrm é síncrono e roda numa thread. Cancelar (ou estourar o
+  prazo ou o limite de saída) é percebido no próximo ciclo de leitura, em até 5 s; só então o
+  comando recebe o sinal de encerrar e o shell é fechado. Se a rede cair nesse meio tempo, o
+  Windows descarta o shell sozinho quando ele fica ocioso.
 - **Saída das execuções** fica no banco (`runs.results_json`), visível para quem pode ver a
   execução. Ela não vai para a auditoria.
 - **Auditoria e o próprio servidor**: o encadeamento detecta adulteração do arquivo, mas alguém
