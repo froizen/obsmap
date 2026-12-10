@@ -244,6 +244,30 @@ async function route() {
   await loadMain();
 }
 
+// SSO: botão "Entrar com ..." e o erro do retorno (?sso=codigo; o texto vem do servidor).
+async function loadSso() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get("sso");
+  if (code) history.replaceState(null, "", location.pathname + location.hash);
+  try {
+    state.sso = await api("/api/auth/sso");
+  } catch {
+    state.sso = { enabled: false, messages: {} };
+  }
+  const sso = state.sso;
+  $("#sso-box").hidden = !sso.enabled;
+  if (sso.enabled) {
+    $("#btn-sso").textContent = `Entrar com ${sso.name}`;
+    // com o SSO como caminho principal, o botão da senha vira secundário
+    $("#btn-login").classList.remove("btn-primary");
+    if (sso.local_login === "admin-only") $("#sso-or").textContent = "ou com senha (só administradores)";
+  }
+  if (code) {
+    $("#sso-error").textContent = sso.messages?.[code] || "Não foi possível entrar pelo SSO. Tente de novo.";
+    $("#sso-error").hidden = false;
+  }
+}
+
 async function boot() {
   for (const n of $$("[data-icon]")) n.prepend(icon(n.dataset.icon));
   $("#brand-mark").append(brandMark());
@@ -256,11 +280,13 @@ async function boot() {
     history.replaceState(null, "", location.pathname + location.search);
     return openInvite(token);
   }
+  const sso = loadSso();
   try {
     applySession(await api("/api/auth/me"));
   } catch {
     applySession(null);
   }
+  await sso;
   await route();
 }
 
@@ -3079,6 +3105,7 @@ const NO_MFA_ROLES = new Set(["display", "reader"]);
 
 function mfaStatus(u) {
   if (NO_MFA_ROLES.has(u.role)) return ["não exige", "neutral"];
+  if (u.sso && state.sso?.mfa === "idp") return ["pelo provedor (SSO)", "ok"];
   if (u.totp_enabled) return ["ativo", "ok"];
   if (u.invite_until) return [`convite até ${fmtTime(u.invite_until)}`, "warn"];
   if (u.self_enroll) return ["cadastra no 1º login", "warn"];
@@ -3099,9 +3126,11 @@ async function loadUsers() {
     ...users.map((u) => {
       const [mfa, kind] = mfaStatus(u);
       const self = u.username === me;
-      const buttons = [btn("Editar", "", () => openUserDialog(u))];
+      // conta do SSO: papel e permissões vêm do sso.yaml; aqui só desativar e derrubar sessões
+      const buttons = u.sso ? [] : [btn("Editar", "", () => openUserDialog(u))];
       if (!self) {
-        buttons.push(btn("Resetar acesso", "", () => resetAccess(u)));
+        if (!u.sso) buttons.push(btn("Resetar acesso", "", () => resetAccess(u)));
+        else if (u.totp_enabled) buttons.push(btn("Resetar MFA", "", () => resetSsoMfa(u)));
         buttons.push(btn("Revogar sessões", "", () => revokeSessions(u)));
         buttons.push(
           u.disabled
@@ -3121,6 +3150,7 @@ async function loadUsers() {
           {},
           el("span", { class: "user-cell" }, el("span", { class: "avatar sm" }, u.username.slice(0, 2)),
             el("span", {}, el("strong", {}, u.username), self ? el("small", { class: "muted" }, " (você)") : null,
+              u.sso ? el("span", { class: "chip chip-sso", title: "Entra pelo SSO; papel e permissões vêm do sso.yaml" }, "SSO") : null,
               u.disabled ? el("small", { class: "muted block" }, "desativada") : null)),
         ),
         el("td", {}, el("span", { class: `role-badge role-${u.role}` }, ROLE_LABEL[u.role] || u.role)),
@@ -3246,6 +3276,19 @@ async function resetAccess(u) {
   if (!confirm(msg)) return;
   try {
     showInvite(await api(`/api/admin/users/${u.id}/invite`, { method: "POST" }));
+    await loadUsers();
+  } catch (e) {
+    flash(e.message);
+  }
+}
+
+async function resetSsoMfa(u) {
+  const msg = `Resetar o MFA de ${u.username}?\n\nO TOTP atual deixa de valer e as sessões abertas caem. ` +
+    "No próximo login pelo SSO, a pessoa cadastra um TOTP novo.";
+  if (!confirm(msg)) return;
+  try {
+    await api(`/api/admin/users/${u.id}/invite`, { method: "POST" });
+    toast(`MFA de ${u.username} resetado.`, "ok");
     await loadUsers();
   } catch (e) {
     flash(e.message);

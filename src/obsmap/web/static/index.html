@@ -38,10 +38,15 @@
         <div class="auth-brand"><span class="brand-mark lg" data-brand></span></div>
         <h1>Entrar no obsmap</h1>
         <p class="muted">Mapa vivo da infraestrutura, com runbooks auditados.</p>
+        <p id="sso-error" class="auth-error" role="alert" hidden></p>
+        <div id="sso-box" hidden>
+          <a id="btn-sso" class="btn btn-primary btn-block" href="/api/auth/sso/start">Entrar com SSO</a>
+          <div class="auth-or"><span id="sso-or">ou com usuário e senha</span></div>
+        </div>
         <form id="form-login" autocomplete="on">
           <label>Usuário <input name="username" autocomplete="username" required maxlength="64" autofocus></label>
           <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
-          <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+          <button id="btn-login" type="submit" class="btn btn-primary btn-block">Entrar</button>
         </form>
       </div>
     </section>

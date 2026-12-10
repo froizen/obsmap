@@ -211,6 +211,11 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
 .auth-card h1 { font-size: 21px; margin: 14px 0 4px; letter-spacing: -0.01em; }
 .auth-card > .muted { margin: 0 0 22px; }
 .auth-card form { text-align: left; }
+.auth-or { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; color: var(--muted); font-size: 12px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.auth-error { margin: 0 0 16px; padding: 9px 12px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--border)); }
+.chip-sso { margin-left: 6px; font-size: 11px; }
+a.btn { text-decoration: none; }
 .auth-brand { display: flex; justify-content: center; }
 .auth-icon { width: 56px; height: 56px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); align-items: center; justify-content: center; }
 .auth-icon .icon { width: 28px; height: 28px; }
