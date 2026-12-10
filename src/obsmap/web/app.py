@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from obsmap.actions import Catalog, load_catalog
 from obsmap.audit import AuditLog
-from obsmap.config import Settings, load_settings
+from obsmap.config import ConfigError, Settings, load_settings
 from obsmap.credentials import Credentials, load_credentials
 from obsmap.datasources import build_datasource, build_kube
 from obsmap.datasources.base import Datasource
@@ -35,8 +35,11 @@ from obsmap.kubernetes import KubeSource
 from obsmap.marks import MarkStore
 from obsmap.notify import AuditTranslator, Notifier, build_channels
 from obsmap.security.invites import InviteStore
+from obsmap.security.oidc import OidcClient
 from obsmap.security.ratelimit import LoginLimiter
 from obsmap.security.sessions import SessionStore
+from obsmap.security.sso import SsoError, load_mappings
+from obsmap.security.sso_flow import SsoService
 from obsmap.security.users import UserStore
 from obsmap.telemetry import Telemetry, setup_logging
 from obsmap.web import routes_api, routes_auth, routes_invite
@@ -81,6 +84,7 @@ def build_state(
     notify_transport: httpx.AsyncBaseTransport | None = None,
     kube: KubeSource | None = None,
     discovery: DiscoveryService | None = None,
+    sso_transport: httpx.AsyncBaseTransport | None = None,
 ) -> AppState:
     """Monta os objetos da aplicação. `datasource` e `runners` podem ser injetados (testes)."""
     ensure_private_dir(settings.data_dir)
@@ -126,6 +130,14 @@ def build_state(
     notifier = build_notifier(settings, db, catalog, telemetry, transport=notify_transport)
     if notifier is not None:
         audit.listeners.append(notifier.on_audit)
+    sessions = SessionStore(
+        db,
+        settings.session_idle_minutes * 60,
+        settings.session_absolute_hours * 3600,
+        display_idle_s=settings.display_idle_hours * 3600,
+        display_absolute_s=settings.display_session_days * 86400,
+    )
+    sso = build_sso(settings, db, users, sessions, inventory, catalog, sso_transport)
     hub = Hub()
     marks = MarkStore(db)
     audit.listeners.append(hub.on_audit)  # mudança de execução -> evento "runs" no stream
@@ -136,13 +148,7 @@ def build_state(
         settings=settings,
         db=db,
         users=users,
-        sessions=SessionStore(
-            db,
-            settings.session_idle_minutes * 60,
-            settings.session_absolute_hours * 3600,
-            display_idle_s=settings.display_idle_hours * 3600,
-            display_absolute_s=settings.display_session_days * 86400,
-        ),
+        sessions=sessions,
         limiter=LoginLimiter(
             db,
             settings.login_window_minutes * 60,
@@ -162,7 +168,36 @@ def build_state(
         notifier=notifier,
         hub=hub,
         discovery=discovery,
+        sso=sso,
     )
+
+
+def build_sso(
+    settings: Settings,
+    db: Database,
+    users: UserStore,
+    sessions: SessionStore,
+    inventory: Any,
+    catalog: Catalog,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> SsoService | None:
+    """SSO ligado: o sso.yaml é validado agora (grupo ou ação inexistente derruba o boot)."""
+    if not settings.sso.enabled:
+        return None
+    assert settings.sso.mappings_path is not None
+    try:
+        mappings = load_mappings(settings.sso.mappings_path)
+        actions = None if settings.read_only else {a.id for a in catalog.actions}
+        mappings.check(set(inventory.groups), actions)
+    except SsoError as e:
+        raise ConfigError(f"sso: {e}") from e
+    http = (
+        httpx.AsyncClient(transport=transport, timeout=settings.sso.timeout_s)
+        if transport is not None
+        else None
+    )
+    client = OidcClient(settings.sso, settings.sso.callback_url(settings.public_url), http)
+    return SsoService(settings.sso, db, users, sessions, mappings, client)
 
 
 def tidy_marks(marks: MarkStore, health: HealthService, audit: AuditLog) -> None:
@@ -219,6 +254,8 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         await state.health.stop()
         if state.discovery is not None:
             await state.discovery.aclose()
+        if state.sso is not None:
+            await state.sso.client.aclose()
         await state.manager.shutdown()
         if state.notifier is not None:  # depois do manager: entrega os últimos avisos
             await state.notifier.stop()

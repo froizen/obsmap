@@ -18,6 +18,7 @@ dependencies = [
     "pyyaml",
     "argon2-cffi",
     "pyotp",
+    "pyjwt[crypto]",
     "asyncssh",
     "pywinrm",
     "httpx",

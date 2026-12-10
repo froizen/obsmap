@@ -23,7 +23,10 @@ CREATE TABLE IF NOT EXISTS users (
     created_at      REAL NOT NULL,
     -- 1 = pode cadastrar o TOTP no primeiro login com senha (contas criadas no terminal).
     -- 0 = só pelo link de convite (contas criadas/resetadas pela interface).
-    self_enroll     INTEGER NOT NULL DEFAULT 1
+    self_enroll     INTEGER NOT NULL DEFAULT 1,
+    -- conta do SSO: ligada a emissor + sub do provedor (nunca ao nome ou ao e-mail)
+    sso_issuer      TEXT,
+    sso_subject     TEXT
 );
 
 -- Convites de uso único (só o SHA-256 do token fica guardado).
@@ -110,6 +113,17 @@ CREATE TABLE IF NOT EXISTS maintenance (
     ends_at     REAL NOT NULL
 );
 
+-- Login por SSO em andamento: state, nonce e PKCE ficam no servidor (só o hash do state e
+-- do vínculo com o navegador), por 10 minutos e para uso único.
+CREATE TABLE IF NOT EXISTS sso_logins (
+    state_hash    TEXT PRIMARY KEY,
+    binding_hash  TEXT NOT NULL,
+    nonce         TEXT NOT NULL,
+    verifier      TEXT NOT NULL,
+    ip            TEXT,
+    created_at    REAL NOT NULL
+);
+
 -- Último elo da auditoria: permite detectar truncamento do arquivo.
 CREATE TABLE IF NOT EXISTS audit_head (
     id    INTEGER PRIMARY KEY CHECK (id = 1),
@@ -155,6 +169,14 @@ class Database:
         ).fetchone()[0]
         if "'display'" not in users_sql:
             self._rebuild_users_for_display()
+        user_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(users)")}
+        for col in ("sso_issuer", "sso_subject"):  # SSO (OIDC)
+            if col not in user_cols:
+                self._conn.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
+        self._conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS users_sso ON users(sso_issuer, sso_subject) "
+            "WHERE sso_subject IS NOT NULL"
+        )
 
     def _rebuild_users_for_display(self) -> None:
         """O CHECK de `role` não aceita 'display' em bancos antigos, e o SQLite não altera

@@ -19,6 +19,7 @@ from obsmap.notify import Notifier
 from obsmap.security.invites import InviteStore
 from obsmap.security.ratelimit import LoginLimiter
 from obsmap.security.sessions import SessionStore
+from obsmap.security.sso_flow import SsoService
 from obsmap.security.users import UserStore
 from obsmap.telemetry import Telemetry
 from obsmap.web.hub import Hub
@@ -43,4 +44,5 @@ class AppState:
     marks: MarkStore
     notifier: Notifier | None = None
     discovery: DiscoveryService | None = None  # desligada ou sem Prometheus: None
+    sso: SsoService | None = None  # SSO (OIDC) desligado: None
     hub: Hub = field(default_factory=Hub)

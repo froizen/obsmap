@@ -339,6 +339,7 @@ def _user_view(u: User, state: AppState | None = None) -> dict[str, Any]:
         "groups": sorted(u.groups),
         "actions": sorted(u.actions),
         "self_enroll": u.self_enroll,
+        "sso": u.sso,
         "invite_until": state.invites.pending_until(u.id) if state else None,
     }
 
@@ -387,6 +388,10 @@ def admin_users(state: StateDep, auth: Admin) -> list[dict[str, Any]]:
 
 @router.post("/admin/users", status_code=201)
 def admin_create_user(body: NewUser, state: StateDep, auth: Admin) -> dict[str, Any]:
+    if state.settings.local_login == "admin-only" and body.role not in (Role.ADMIN, Role.DISPLAY):
+        raise HTTPException(
+            400, "com OBSMAP_LOCAL_LOGIN=admin-only, conta local só para admin e tela (TV)"
+        )
     try:
         user = state.users.create(
             body.username, None, body.role, body.groups, body.actions, self_enroll=False
@@ -405,6 +410,14 @@ def admin_invite(user_id: int, state: StateDep, auth: Admin) -> dict[str, Any]:
     user = _target_user(state, user_id)
     if user.id == auth.user.id:
         raise HTTPException(400, "não é possível resetar o próprio acesso")
+    if user.sso:
+        # conta do SSO não tem senha nem convite: o reset só apaga o TOTP do painel, que é
+        # cadastrado de novo no próximo login pelo provedor
+        state.users.reset_totp(user.id)
+        state.users.set_self_enroll(user.id, True)
+        state.sessions.revoke_all(user.id)
+        state.audit.append("admin.sso_mfa_reset", auth.user.username, {"user": user.username})
+        return _user_view(_target_user(state, user.id), state)
     state.users.invalidate_password(user.id)
     state.users.reset_totp(user.id)
     state.sessions.revoke_all(user.id)
@@ -419,6 +432,9 @@ def admin_update_user(
     user = _target_user(state, user_id)
     if user.id == auth.user.id and (body.disabled or (body.role and body.role is not Role.ADMIN)):
         raise HTTPException(400, "não é possível rebaixar ou desativar a si mesmo")
+    if user.sso and (body.role is not None or body.groups is not None or body.actions is not None):
+        # viriam desfeitos no próximo login: papel e permissões do SSO moram no sso.yaml
+        raise HTTPException(409, "conta do SSO: papel e permissões vêm do sso.yaml")
     if body.role is not None:
         state.users.set_role(user.id, body.role)
     if body.disabled is not None:

@@ -26,6 +26,73 @@ def _int(name: str, default: int) -> int:
         raise ConfigError(f"{name} precisa ser inteiro") from exc
 
 
+def _is_local_or_https(url: str) -> bool:
+    parts = urlsplit(url)
+    if parts.scheme == "https" and parts.hostname:
+        return True
+    return parts.scheme == "http" and (parts.hostname or "") in LOOPBACK_HOSTS
+
+
+# Valores de `amr` (RFC 8176) que provam um segundo fator no provedor de identidade.
+DEFAULT_SSO_AMR = frozenset({"mfa", "otp", "hwk", "swk", "sc", "fpt", "face", "iris", "pop"})
+LOCAL_LOGIN_MODES = frozenset({"all", "admin-only"})
+
+
+@dataclass(frozen=True)
+class SsoSettings:
+    """Login único por OpenID Connect (code + PKCE). Vazio = desligado."""
+
+    issuer: str = ""
+    client_id: str = ""
+    client_secret_file: Path | None = None
+    redirect_url: str = ""  # vazio: OBSMAP_PUBLIC_URL + /api/auth/sso/callback
+    mappings_path: Path | None = None  # sso.yaml: grupos do provedor -> papel e permissões
+    name: str = "SSO"  # texto do botão "Entrar com ..."
+    scopes: str = "openid profile email"
+    username_claim: str = "preferred_username"
+    groups_claim: str = "groups"
+    # "totp": depois do SSO, operador e admin confirmam o TOTP do painel (vale com qualquer
+    # provedor). "idp": confia no MFA do provedor, desde que o token prove (amr/acr).
+    mfa: str = "totp"
+    mfa_amr: frozenset[str] = DEFAULT_SSO_AMR
+    mfa_acr: frozenset[str] = frozenset()
+    timeout_s: float = 10.0
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.issuer)
+
+    def callback_url(self, public_url: str) -> str:
+        return self.redirect_url or public_url.rstrip("/") + "/api/auth/sso/callback"
+
+    def validate(self, public_url: str) -> None:
+        if not self.enabled:
+            return
+        if not _is_local_or_https(self.issuer):
+            raise ConfigError("OBSMAP_OIDC_ISSUER precisa ser https:// (http só em localhost)")
+        if not self.client_id:
+            raise ConfigError("defina OBSMAP_OIDC_CLIENT_ID")
+        if self.client_secret_file is None:
+            raise ConfigError("defina OBSMAP_OIDC_CLIENT_SECRET_FILE (o segredo fica num arquivo)")
+        if self.mappings_path is None:
+            raise ConfigError("defina OBSMAP_SSO_MAPPINGS (sso.yaml: quem entra e com que papel)")
+        if not _is_local_or_https(self.callback_url(public_url)):
+            raise ConfigError(
+                "OBSMAP_OIDC_REDIRECT_URL precisa ser https:// (http só em localhost)"
+            )
+        if self.mfa not in {"totp", "idp"}:
+            raise ConfigError("OBSMAP_OIDC_MFA precisa ser totp ou idp")
+        if self.mfa == "idp" and not (self.mfa_amr or self.mfa_acr):
+            raise ConfigError("com OBSMAP_OIDC_MFA=idp, defina OBSMAP_OIDC_MFA_AMR ou _ACR")
+        if "openid" not in self.scopes.split():
+            raise ConfigError("OBSMAP_OIDC_SCOPES precisa incluir openid")
+        for name, claim in (("USERNAME", self.username_claim), ("GROUPS", self.groups_claim)):
+            if not re.fullmatch(r"[A-Za-z0-9_:.\-/]{1,100}", claim):
+                raise ConfigError(f"OBSMAP_OIDC_{name}_CLAIM inválido")
+        if not 1 <= self.timeout_s <= 60:
+            raise ConfigError("OBSMAP_OIDC_TIMEOUT precisa estar entre 1 e 60 segundos")
+
+
 @dataclass(frozen=True)
 class Limits:
     max_targets_per_run: int = 10
@@ -212,6 +279,9 @@ class Settings:
     read_only: bool = False
     # Descobertos, não gerenciados: alvos do Prometheus fora do inventário (só admin vê).
     discovery: bool = True
+    sso: SsoSettings = field(default_factory=SsoSettings)
+    # "admin-only": com SSO, só admin (acesso de emergência) e conta tela entram com senha
+    local_login: str = "all"
 
     @property
     def db_path(self) -> Path:
@@ -256,6 +326,11 @@ class Settings:
             raise ConfigError("OBSMAP_HEALTH_INTERVAL precisa estar entre 2 e 300 segundos")
         if not 0 <= self.observability.metrics_port <= 65535:
             raise ConfigError("OBSMAP_METRICS_PORT inválida")
+        self.sso.validate(self.public_url)
+        if self.local_login not in LOCAL_LOGIN_MODES:
+            raise ConfigError("OBSMAP_LOCAL_LOGIN precisa ser all ou admin-only")
+        if self.local_login == "admin-only" and not self.sso.enabled:
+            raise ConfigError("OBSMAP_LOCAL_LOGIN=admin-only só faz sentido com SSO ligado")
 
 
 def _float(name: str, default: float) -> float:
@@ -282,6 +357,13 @@ def _bool(name: str, default: bool) -> bool:
 def _opt_path(name: str) -> Path | None:
     raw = os.environ.get(name)
     return Path(raw) if raw else None
+
+
+def _words(name: str, default: frozenset[str]) -> frozenset[str]:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return frozenset(w for w in re.split(r"[,\s]+", raw) if w)
 
 
 def _events(name: str) -> frozenset[str]:
@@ -359,6 +441,22 @@ def load_settings() -> Settings:
             events=_events("OBSMAP_NOTIFY_EVENTS"),
             timeout_s=_float("OBSMAP_NOTIFY_TIMEOUT", 10.0),
         ),
+        sso=SsoSettings(
+            issuer=os.environ.get("OBSMAP_OIDC_ISSUER", "").strip().rstrip("/"),
+            client_id=os.environ.get("OBSMAP_OIDC_CLIENT_ID", "").strip(),
+            client_secret_file=_opt_path("OBSMAP_OIDC_CLIENT_SECRET_FILE"),
+            redirect_url=os.environ.get("OBSMAP_OIDC_REDIRECT_URL", "").strip(),
+            mappings_path=_opt_path("OBSMAP_SSO_MAPPINGS"),
+            name=os.environ.get("OBSMAP_OIDC_NAME", "SSO").strip()[:40] or "SSO",
+            scopes=os.environ.get("OBSMAP_OIDC_SCOPES", "openid profile email"),
+            username_claim=os.environ.get("OBSMAP_OIDC_USERNAME_CLAIM", "preferred_username"),
+            groups_claim=os.environ.get("OBSMAP_OIDC_GROUPS_CLAIM", "groups"),
+            mfa=os.environ.get("OBSMAP_OIDC_MFA", "totp").strip().lower(),
+            mfa_amr=_words("OBSMAP_OIDC_MFA_AMR", DEFAULT_SSO_AMR),
+            mfa_acr=_words("OBSMAP_OIDC_MFA_ACR", frozenset()),
+            timeout_s=_float("OBSMAP_OIDC_TIMEOUT", 10.0),
+        ),
+        local_login=os.environ.get("OBSMAP_LOCAL_LOGIN", "all").strip().lower(),
     )
     settings.validate()
     return settings

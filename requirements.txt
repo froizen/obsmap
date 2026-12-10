@@ -31,6 +31,7 @@ protobuf==7.36.2
 pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
+PyJWT==2.15.1
 PyOTP==2.12.1
 pyspnego==0.12.4
 pywinrm==0.5.0

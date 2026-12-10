@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import re
 import secrets
 import sqlite3
@@ -44,6 +45,7 @@ class User:
     groups: frozenset[str] = field(default_factory=frozenset)
     actions: frozenset[str] = field(default_factory=frozenset)
     self_enroll: bool = True  # pode cadastrar o TOTP no 1º login (senão, só por convite)
+    sso: bool = False  # conta do SSO: papel e permissões vêm do sso.yaml, sem senha local
 
     def has_group(self, group: str) -> bool:
         return WILDCARD in self.groups or group in self.groups
@@ -126,6 +128,7 @@ class UserStore:
             groups=frozenset(g["value"] for g in grants if g["kind"] == "group"),
             actions=frozenset(g["value"] for g in grants if g["kind"] == "action"),
             self_enroll=bool(r["self_enroll"]),
+            sso=r["sso_subject"] is not None,
         )
 
     def get(self, user_id: int) -> User | None:
@@ -150,6 +153,42 @@ class UserStore:
         if not ok or row is None or row["disabled"]:
             return None
         return self.get(int(row["id"]))
+
+    # --- SSO ----------------------------------------------------------------
+
+    def get_by_sso(self, issuer: str, subject: str) -> User | None:
+        return self._load(
+            self.db.one(
+                "SELECT * FROM users WHERE sso_issuer = ? AND sso_subject = ?", (issuer, subject)
+            )
+        )
+
+    def create_sso(
+        self,
+        username: str,
+        issuer: str,
+        subject: str,
+        role: Role,
+        groups: builtins.list[str],
+        actions: builtins.list[str],
+    ) -> User:
+        """Conta do SSO: sem senha utilizável (só entra pelo provedor) e TOTP próprio no 1º
+        login, se o MFA for o do painel."""
+        user = self.create(username, None, role, groups, actions, self_enroll=True)
+        self.db.execute(
+            "UPDATE users SET sso_issuer = ?, sso_subject = ? WHERE id = ?",
+            (issuer, subject, user.id),
+        )
+        loaded = self.get(user.id)
+        assert loaded is not None
+        return loaded
+
+    def sync_sso(
+        self, user_id: int, role: Role, groups: builtins.list[str], actions: builtins.list[str]
+    ) -> None:
+        """A cada login: papel e permissões voltam a ser os do sso.yaml."""
+        self.set_role(user_id, role)
+        self.set_grants(user_id, groups, actions)
 
     def set_password(self, user_id: int, password: str) -> None:
         pw_hash = passwords.hash_password(password)
