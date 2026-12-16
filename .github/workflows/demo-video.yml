@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Sobe a demo
         working-directory: deploy/demo
         run: |
@@ -35,7 +35,7 @@ jobs:
           test "$n" = "3"
           # TOFU das chaves de host fora do vídeo: a primeira execução não tem atraso
           docker compose exec -T painel python - < check_ssh.py
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Playwright e ffmpeg
@@ -81,7 +81,7 @@ jobs:
         # só .mp4 e .gif (o .webm é o mesmo vídeo, maior). Baixe e guarde: o artefato expira,
         # e em repositório privado ocupa a cota de armazenamento do Actions.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: obsmap-demo-video
           path: |
@@ -105,8 +105,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Instala o painel, o Playwright e o ffmpeg
@@ -157,7 +157,7 @@ jobs:
         run: obsmap verify-audit
       - name: Publica o vídeo
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: obsmap-k8s-video
           path: |
