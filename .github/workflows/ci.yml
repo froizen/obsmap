@@ -12,8 +12,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Instalar dependências
@@ -35,7 +35,7 @@ jobs:
   container:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build da imagem
         run: docker build -t obsmap:ci .
       - name: Imagem roda como não-root
@@ -53,7 +53,7 @@ jobs:
       - name: Imagem sem pip
         run: "! docker run --rm --entrypoint python obsmap:ci -m pip --version"
       - name: Scan de vulnerabilidades (mesma régua da publicação)
-        uses: anchore/scan-action@v6
+        uses: anchore/scan-action@v7
         with:
           image: obsmap:ci
           severity-cutoff: high
@@ -64,7 +64,7 @@ jobs:
     # 24.04 fixo: no 26.04 o `playwright install --with-deps` pede fonts-freefont-ttf, que não existe.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: docker compose config
         working-directory: deploy/demo
         run: docker compose config --quiet
@@ -107,7 +107,7 @@ jobs:
           # "runbook": reinicia o coletor por SSH -> up=1 (nó verde)
           docker compose exec -T painel python - restart web-02 < check_ssh.py
           wait_up 1
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Playwright (navegador)
@@ -129,7 +129,7 @@ jobs:
         # o vídeo para mostrar vem do workflow "Vídeo da demo"; aqui só ocuparia a cota
         if: failure()
         continue-on-error: true  # cota de artefatos cheia não derruba o CI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-navegador
           path: e2e-artifacts/
@@ -163,7 +163,7 @@ jobs:
       run:
         working-directory: deploy/demo
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: docker compose config
         run: docker compose config --quiet
       - name: Sobe a demo com Zabbix
@@ -199,8 +199,8 @@ jobs:
       run:
         working-directory: deploy/piloto
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Prometheus falso no runner (como o da empresa, fora do Docker)
